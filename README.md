@@ -38,6 +38,7 @@ Messaging processor
 | `internal/event` | Normalized inbound event types |
 | `internal/data` | Shared persistence errors, MySQL inspection and list pagination primitives |
 | `internal/account` | Account persistence, username validation, and password hashing |
+| `internal/token` | Issue, look up, and revoke bearer tokens |
 | `internal/idempotency` | Deduplicates inbound webhook handoff; it does not track processing completion |
 | `internal/conversation` | Persists tenant-scoped customer conversations |
 | `internal/chatsession` | Starts or continues inactivity-based chatbot sessions |
@@ -238,11 +239,14 @@ stores unique usernames and bcrypt password hashes, with at most one account
 linked to each tenant. Stop the service before applying the migration that
 moves existing credentials into `accounts`, then restart with the updated code.
 
-Register the WhatsApp business and its login account before sending webhook messages:
+Tenant administration requires a platform admin bearer token from
+`POST /v1/tokens`. Register the WhatsApp business and its login account before
+sending webhook messages:
 
 ```bash
 curl --request POST http://localhost:8080/v1/tenants \
   --header 'Content-Type: application/json' \
+  --header 'Authorization: Bearer YOUR_ADMIN_TOKEN' \
   --data '{
     "name": "Demo Business",
     "waba_id": "YOUR_WABA_ID",
@@ -265,7 +269,25 @@ a password of at least 8 characters and at most 72 bytes.
 | `PATCH /v1/tenants/{id}` | Update the fields supplied in the request. An omitted access token is preserved. |
 | `DELETE /v1/tenants/{id}` | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
 
-> Tenant administration endpoints are currently unauthenticated and must not be exposed publicly in production.
+Missing, invalid, expired, or revoked tokens receive `401`. A valid
+tenant-owner token receives `403` on these endpoints.
+
+## Account Tokens
+
+`POST /v1/tokens` signs in a platform admin or tenant owner:
+
+```bash
+curl http://localhost:8080/v1/tokens \
+  --json '{"username":"YOUR_USERNAME","password":"YOUR_PASSWORD"}'
+```
+
+Success returns `201` with `token` and `expires_at`. Tokens expire after eight
+hours, and the database stores only their hashes. To revoke a token:
+
+```bash
+curl --request DELETE http://localhost:8080/v1/tokens/current \
+  --header 'Authorization: Bearer YOUR_TOKEN'
+```
 
 ## Chat Sessions
 

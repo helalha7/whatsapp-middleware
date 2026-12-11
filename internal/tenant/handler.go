@@ -11,6 +11,7 @@ import (
 	"github.com/helalha7/whatsapp-middleware/internal/account"
 	"github.com/helalha7/whatsapp-middleware/internal/data"
 	"github.com/helalha7/whatsapp-middleware/internal/httpx"
+	"github.com/helalha7/whatsapp-middleware/internal/token"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -37,16 +38,21 @@ type tenantInput struct {
 func RegisterRoutes(
 	mux *http.ServeMux,
 	tenantsStore store,
+	tokens token.IdentityStore,
 ) {
 	h := handler{
 		tenantsStore: tenantsStore,
 	}
 
-	mux.HandleFunc("POST /v1/tenants", h.Create)
-	mux.HandleFunc("GET /v1/tenants", h.GetAll)
-	mux.HandleFunc("GET /v1/tenants/{id}", h.Get)
-	mux.HandleFunc("PATCH /v1/tenants/{id}", h.Update)
-	mux.HandleFunc("DELETE /v1/tenants/{id}", h.Delete)
+	requireAdmin := func(next http.HandlerFunc) http.Handler {
+		return token.Authenticate(tokens, token.RequireRole(account.RolePlatformAdmin, next))
+	}
+
+	mux.Handle("POST /v1/tenants", requireAdmin(h.Create))
+	mux.Handle("GET /v1/tenants", requireAdmin(h.GetAll))
+	mux.Handle("GET /v1/tenants/{id}", requireAdmin(h.Get))
+	mux.Handle("PATCH /v1/tenants/{id}", requireAdmin(h.Update))
+	mux.Handle("DELETE /v1/tenants/{id}", requireAdmin(h.Delete))
 }
 
 func (h *handler) Create(

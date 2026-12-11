@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/helalha7/whatsapp-middleware/internal/account"
 	"github.com/helalha7/whatsapp-middleware/internal/data"
+	"github.com/helalha7/whatsapp-middleware/internal/token"
 )
 
 type stubStore struct {
@@ -300,14 +302,65 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+type stubIdentityStore struct {
+	hash [sha256.Size]byte
+	role account.Role
+}
+
+func (s stubIdentityStore) GetIdentity(_ context.Context, hash [sha256.Size]byte) (*token.Identity, error) {
+	if hash != s.hash {
+		return nil, data.ErrRecordNotFound
+	}
+	return &token.Identity{Username: "test-user", Role: s.role}, nil
+}
+
+func TestTenantRoutesRequirePlatformAdmin(t *testing.T) {
+	plaintext, record, err := token.New("test-user", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, nil, stubIdentityStore{hash: record.Hash, role: account.RoleTenantOwner})
+
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/v1/tenants"},
+		{http.MethodGet, "/v1/tenants"},
+		{http.MethodGet, "/v1/tenants/3"},
+		{http.MethodPatch, "/v1/tenants/3"},
+		{http.MethodDelete, "/v1/tenants/3"},
+	}
+	for _, route := range routes {
+		t.Run(route.method+" "+route.path, func(t *testing.T) {
+			request := httptest.NewRequest(route.method, route.path, nil)
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized {
+				t.Fatalf("without a token: got %d, want %d", response.Code, http.StatusUnauthorized)
+			}
+
+			request.Header.Set("Authorization", "Bearer "+plaintext)
+			response = httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("with a tenant-owner token: got %d, want %d", response.Code, http.StatusForbidden)
+			}
+		})
+	}
+}
+
 func serveRequest(t *testing.T, store store, method string, path string, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
+	plaintext, record, err := token.New("test-user", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, store)
+	RegisterRoutes(mux, store, stubIdentityStore{hash: record.Hash, role: account.RolePlatformAdmin})
 
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+plaintext)
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, request)
 

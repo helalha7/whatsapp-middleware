@@ -19,6 +19,10 @@ type Tenant struct {
 }
 
 func (t *Tenant) Validate() map[string]string {
+	return t.validate(true)
+}
+
+func (t *Tenant) validate(requireAccessToken bool) map[string]string {
 	errors := make(map[string]string)
 
 	validateRequired(errors, "name", t.Name)
@@ -33,7 +37,9 @@ func (t *Tenant) Validate() map[string]string {
 	validateRequired(errors, "display_phone_number", t.DisplayPhoneNumber)
 	validateMaxLength(errors, "display_phone_number", t.DisplayPhoneNumber, 30)
 
-	validateRequired(errors, "access_token", t.AccessToken)
+	if requireAccessToken {
+		validateRequired(errors, "access_token", t.AccessToken)
+	}
 
 	if len(errors) == 0 {
 		return nil

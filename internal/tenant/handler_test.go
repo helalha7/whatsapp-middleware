@@ -10,19 +10,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/helalha7/whatsapp-middleware/internal/account"
 	"github.com/helalha7/whatsapp-middleware/internal/data"
 )
 
 type stubStore struct {
-	insert func(context.Context, *Tenant) error
+	insert func(context.Context, *Tenant, account.Account) error
 	get    func(context.Context, int) (*Tenant, error)
+	getAll func(context.Context, data.Filters) ([]Tenant, data.Metadata, error)
+	update func(context.Context, *Tenant) error
+	delete func(context.Context, int) error
 }
 
-func (s *stubStore) Insert(ctx context.Context, tenant *Tenant) error {
+func (s *stubStore) Insert(ctx context.Context, tenant *Tenant, owner account.Account) error {
 	if s.insert == nil {
 		return nil
 	}
-	return s.insert(ctx, tenant)
+	return s.insert(ctx, tenant, owner)
 }
 
 func (s *stubStore) Get(ctx context.Context, id int) (*Tenant, error) {
@@ -32,10 +36,26 @@ func (s *stubStore) Get(ctx context.Context, id int) (*Tenant, error) {
 	return s.get(ctx, id)
 }
 
+func (s *stubStore) GetAll(ctx context.Context, filters data.Filters) ([]Tenant, data.Metadata, error) {
+	return s.getAll(ctx, filters)
+}
+
+func (s *stubStore) Update(ctx context.Context, tenant *Tenant) error {
+	return s.update(ctx, tenant)
+}
+
+func (s *stubStore) Delete(ctx context.Context, id int) error {
+	return s.delete(ctx, id)
+}
+
 func TestCreate(t *testing.T) {
 	createdAt := time.Date(2026, time.November, 10, 12, 0, 0, 0, time.UTC)
 	store := &stubStore{
-		insert: func(_ context.Context, tenant *Tenant) error {
+		insert: func(_ context.Context, tenant *Tenant, owner account.Account) error {
+			matches, err := owner.PasswordMatches("demo-password")
+			if owner.Username != "demo1" || err != nil || !matches {
+				t.Fatal("creation did not receive the owner username and password hash")
+			}
 			tenant.ID = 3
 			tenant.CreatedAt = createdAt
 			tenant.Version = 1
@@ -54,6 +74,9 @@ func TestCreate(t *testing.T) {
 	if strings.Contains(recorder.Body.String(), "access_token") || strings.Contains(recorder.Body.String(), "secret-token") {
 		t.Error("response exposed the access token")
 	}
+	if strings.Contains(recorder.Body.String(), "password") {
+		t.Error("response exposed password information")
+	}
 
 	var response struct {
 		Tenant Tenant `json:"tenant"`
@@ -67,7 +90,7 @@ func TestCreate(t *testing.T) {
 func TestCreateRejectsInvalidTenant(t *testing.T) {
 	insertCalled := false
 	store := &stubStore{
-		insert: func(context.Context, *Tenant) error {
+		insert: func(context.Context, *Tenant, account.Account) error {
 			insertCalled = true
 			return nil
 		},
@@ -86,7 +109,7 @@ func TestCreateRejectsInvalidTenant(t *testing.T) {
 		Error map[string]string `json:"error"`
 	}
 	decodeResponse(t, recorder, &response)
-	for _, field := range []string{"name", "waba_id", "phone_number_id", "display_phone_number", "access_token"} {
+	for _, field := range []string{"name", "waba_id", "phone_number_id", "display_phone_number", "access_token", "username", "password"} {
 		if response.Error[field] == "" {
 			t.Errorf("expected a validation error for %q", field)
 		}
@@ -122,7 +145,7 @@ func TestCreateHandlesStoreErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &stubStore{
-				insert: func(context.Context, *Tenant) error {
+				insert: func(context.Context, *Tenant, account.Account) error {
 					return tt.err
 				},
 			}
@@ -188,6 +211,95 @@ func TestGet(t *testing.T) {
 	}
 }
 
+func TestGetAll(t *testing.T) {
+	store := &stubStore{
+		getAll: func(_ context.Context, filters data.Filters) ([]Tenant, data.Metadata, error) {
+			if filters.Page != 2 || filters.PageSize != 20 || filters.Sort != "-name" || filters.Validate() != nil {
+				t.Fatalf("unexpected filters: %+v", filters)
+			}
+			return []Tenant{{ID: 3, Name: "Demo Business"}}, data.CalculateMetadata(21, 2, 20), nil
+		},
+	}
+
+	recorder := serveRequest(t, store, http.MethodGet, "/v1/tenants?page=2&sort=-name", "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, recorder.Code)
+	}
+	var response struct {
+		Tenants  []Tenant      `json:"tenants"`
+		Metadata data.Metadata `json:"metadata"`
+	}
+	decodeResponse(t, recorder, &response)
+	if len(response.Tenants) != 1 || response.Tenants[0].Name != "Demo Business" || response.Metadata.TotalRecords != 21 {
+		t.Error("response did not include tenants and pagination metadata")
+	}
+
+	recorder = serveRequest(t, &stubStore{}, http.MethodGet, "/v1/tenants?sort=password_hash", "")
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected status %d, got %d for invalid sort", http.StatusUnprocessableEntity, recorder.Code)
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	store := &stubStore{
+		get: func(_ context.Context, id int) (*Tenant, error) {
+			return &Tenant{
+				ID:                 id,
+				Version:            2,
+				Name:               "Demo Business",
+				WABAID:             "2161887421343402",
+				PhoneNumberID:      "1257434784125832",
+				DisplayPhoneNumber: "15552050459",
+			}, nil
+		},
+		update: func(_ context.Context, tenant *Tenant) error {
+			if tenant.ID != 3 || tenant.Version != 2 || tenant.Name != "New Name" || tenant.WABAID != "2161887421343402" {
+				t.Error("update did not preserve omitted tenant fields")
+			}
+			if tenant.AccessToken != "" {
+				t.Error("update should leave the omitted access token for the store to preserve")
+			}
+			return nil
+		},
+	}
+
+	recorder := serveRequest(t, store, http.MethodPatch, "/v1/tenants/3", `{"name":"New Name"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, recorder.Code)
+	}
+
+	recorder = serveRequest(t, store, http.MethodPatch, "/v1/tenants/3", `{"name":""}`)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected status %d, got %d for empty name", http.StatusUnprocessableEntity, recorder.Code)
+	}
+
+	store.update = func(context.Context, *Tenant) error { return data.ErrEditConflict }
+	recorder = serveRequest(t, store, http.MethodPatch, "/v1/tenants/3", `{"name":"New Name"}`)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("expected status %d, got %d for edit conflict", http.StatusConflict, recorder.Code)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	store := &stubStore{
+		delete: func(_ context.Context, id int) error {
+			if id != 3 {
+				return data.ErrRecordNotFound
+			}
+			return nil
+		},
+	}
+
+	recorder := serveRequest(t, store, http.MethodDelete, "/v1/tenants/3", "")
+	if recorder.Code != http.StatusNoContent || recorder.Body.Len() != 0 {
+		t.Fatalf("expected empty %d response, got status %d", http.StatusNoContent, recorder.Code)
+	}
+	recorder = serveRequest(t, store, http.MethodDelete, "/v1/tenants/4", "")
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("expected status %d, got %d for missing tenant", http.StatusNotFound, recorder.Code)
+	}
+}
+
 func serveRequest(t *testing.T, store store, method string, path string, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
@@ -215,6 +327,8 @@ func validTenantJSON() string {
 		"waba_id":"2161887421343402",
 		"phone_number_id":"1257434784125832",
 		"display_phone_number":"15552050459",
-		"access_token":"secret-token"
+		"access_token":"secret-token",
+		"username":"demo1",
+		"password":"demo-password"
 	}`
 }

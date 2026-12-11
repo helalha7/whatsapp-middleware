@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/joho/godotenv v1.5.1
+	golang.org/x/crypto v0.61.0
 )
 
 require (

@@ -37,6 +37,7 @@ Messaging processor
 | `internal/listener` | Meta verification, signature validation, payload parsing and normalization |
 | `internal/event` | Normalized inbound event types |
 | `internal/data` | Shared persistence errors, MySQL inspection and list pagination primitives |
+| `internal/account` | Account persistence, username validation, and password hashing |
 | `internal/idempotency` | Deduplicates inbound webhook handoff; it does not track processing completion |
 | `internal/conversation` | Persists tenant-scoped customer conversations |
 | `internal/chatsession` | Starts or continues inactivity-based chatbot sessions |
@@ -230,9 +231,14 @@ For production mode, provide environment variables externally:
 go run ./cmd -env=production
 ```
 
-## Create a Tenant
+## Tenant Administration
 
-Register the WhatsApp business account before sending webhook messages:
+Tenant endpoints manage WhatsApp business data. The separate `accounts` table
+stores unique usernames and bcrypt password hashes, with at most one account
+linked to each tenant. Stop the service before applying the migration that
+moves existing credentials into `accounts`, then restart with the updated code.
+
+Register the WhatsApp business and its login account before sending webhook messages:
 
 ```bash
 curl --request POST http://localhost:8080/v1/tenants \
@@ -242,11 +248,22 @@ curl --request POST http://localhost:8080/v1/tenants \
     "waba_id": "YOUR_WABA_ID",
     "phone_number_id": "YOUR_PHONE_NUMBER_ID",
     "display_phone_number": "YOUR_DISPLAY_PHONE_NUMBER",
-    "access_token": "YOUR_ACCESS_TOKEN"
+    "access_token": "YOUR_ACCESS_TOKEN",
+    "username": "YOUR_TENANT_USERNAME",
+    "password": "YOUR_TENANT_PASSWORD"
   }'
 ```
 
 The `waba_id` must match `entry[].id` in incoming Meta webhook payloads.
+Use a unique, case-insensitive username of 5–64 printable ASCII characters and
+a password of at least 8 characters and at most 72 bytes.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /v1/tenants` | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
+| `GET /v1/tenants/{id}` | Get one tenant. |
+| `PATCH /v1/tenants/{id}` | Update the fields supplied in the request. An omitted access token is preserved. |
+| `DELETE /v1/tenants/{id}` | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
 
 > Tenant administration endpoints are currently unauthenticated and must not be exposed publicly in production.
 

@@ -45,7 +45,8 @@ The current architecture is suitable for development and an MVP. This document t
 
 ## Priority 4: Security
 
-- Add authentication and authorization to tenant administration endpoints.
+- Add login and session handling using the shared `accounts` table.
+- Restrict tenant administration endpoints to authorized administrators.
 - Encrypt tenant access tokens or move them to a secrets manager.
 - Define access-token rotation and revocation procedures.
 - Avoid including credentials or message contents in operational logs.

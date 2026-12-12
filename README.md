@@ -16,9 +16,9 @@ Signature verification and normalization
     ↓
 Receipt idempotency check
     ↓
-Buffered in-memory queue
+Buffered in-memory queues, partitioned by WhatsApp customer ID
     ↓
-Worker pool
+One worker per queue
     ↓
 Messaging processor
     ├── Tenant and access-token lookup
@@ -46,7 +46,7 @@ Messaging processor
 | `internal/conversation` | Persists tenant-scoped customer conversations                                 |
 | `internal/chatsession`  | Starts or continues inactivity-based chatbot sessions                         |
 | `internal/message`      | Persists inbound and outbound messages and updates conversation activity      |
-| `internal/queue`        | Generic buffered in-memory queue                                              |
+| `internal/queue`        | Generic buffered in-memory queues and routing by key                         |
 | `internal/worker`       | Generic concurrent worker pool                                                |
 | `internal/messaging`    | Coordinates inbound message processing and responses                          |
 | `internal/sender`       | Sends messages through the WhatsApp Cloud API                                 |
@@ -338,6 +338,10 @@ configured inactivity timeout. Session history queries return both directions
 for future AI context. The temporary echo response renders only inbound text to
 avoid recursively embedding earlier transcript echoes.
 
+Messages from the same WhatsApp customer go to the same worker. Within one
+running instance, that worker processes them in queue order and saves each
+reply before starting the next message. Different workers run concurrently.
+
 ## Configure the Meta Webhook
 
 Configure the callback URL as:
@@ -362,11 +366,11 @@ goose -dir migrations validate
 
 ## Current Limitations
 
-- The queue is in memory and messages are lost if the process exits before processing them.
+- The queues are in memory and messages are lost if the process exits before processing them.
 - Processing failures are logged but not retried.
 - Only text messages currently receive a response. The temporary response echoes all customer messages in the active chat session.
 - Interactive messages are normalized but currently ignored by the messaging processor.
-- Processing order is not guaranteed per conversation.
+- Processing order follows queue insertion; Meta deliveries that arrive out of order are not reordered.
 - Tenant access tokens are stored in MySQL as plaintext.
 
 See [TECHNICAL_ROADMAP.md](TECHNICAL_ROADMAP.md) for prioritized production work and completion criteria.

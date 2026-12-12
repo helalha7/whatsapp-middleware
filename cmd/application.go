@@ -27,8 +27,8 @@ const (
 type application struct {
 	db             *sql.DB
 	handler        http.Handler
-	inboundQueue   *queue.Queue[event.InboundMessage]
-	inboundWorkers *worker.WorkerPool[event.InboundMessage]
+	inboundQueue   *queue.Partitioned[event.InboundMessage]
+	inboundWorkers []*worker.WorkerPool[event.InboundMessage]
 }
 
 func newApplication(cfg config) (*application, error) {
@@ -37,7 +37,14 @@ func newApplication(cfg config) (*application, error) {
 		return nil, err
 	}
 
-	inboundQueue := queue.New[event.InboundMessage](inboundQueueCapacity)
+	inboundQueue := queue.NewPartitioned(
+		inboundWorkerCount,
+		inboundQueueCapacity/inboundWorkerCount,
+		func(message event.InboundMessage) string {
+			// Keep ordering for a customer even if the tenant's WABA configuration changes.
+			return message.CustomerWhatsAppID
+		},
+	)
 	mux := http.NewServeMux()
 	stores := newStores(db)
 	messageProcessor := messaging.NewProcessor(
@@ -63,26 +70,32 @@ func newApplication(cfg config) (*application, error) {
 		return nil, err
 	}
 
+	inboundWorkers := make([]*worker.WorkerPool[event.InboundMessage], inboundWorkerCount)
+	process := processInboundMessage(messageProcessor)
+	for partition := range inboundWorkers {
+		inboundWorkers[partition] = worker.NewPool(1, inboundQueue.Messages(partition), process)
+	}
+
 	return &application{
-		db:           db,
-		handler:      mux,
-		inboundQueue: inboundQueue,
-		inboundWorkers: worker.NewPool(
-			inboundWorkerCount,
-			inboundQueue.Messages(),
-			processInboundMessage(messageProcessor),
-		),
+		db:             db,
+		handler:        mux,
+		inboundQueue:   inboundQueue,
+		inboundWorkers: inboundWorkers,
 	}, nil
 }
 
 func (app *application) run(ctx context.Context) error {
-	app.inboundWorkers.Start(context.Background())
+	for _, workers := range app.inboundWorkers {
+		workers.Start(context.Background())
+	}
 	log.Println("started inbound message workers")
 
 	err := Serve(ctx, app.handler)
 
 	app.inboundQueue.Close()
-	app.inboundWorkers.Wait()
+	for _, workers := range app.inboundWorkers {
+		workers.Wait()
+	}
 	log.Println("stopped inbound message workers")
 
 	return err

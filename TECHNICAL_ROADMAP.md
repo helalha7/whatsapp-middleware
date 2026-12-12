@@ -19,10 +19,12 @@ The current architecture is suitable for development and an MVP. This document t
 
 ## Priority 2: Conversation Ordering
 
-- Preserve ordering for messages from the same tenant and WhatsApp user.
-- Prevent concurrent workers from updating the same conversation state.
-- Use the persisted conversation key `tenant_id + customer_wa_id` throughout message processing.
-- Chat sessions currently reset after a configurable inactivity timeout, but processing must still be serialized per conversation before AI integration.
+In the single-process service, the customer's WhatsApp ID determines the FIFO
+queue and worker. Each worker completes one message before starting the next.
+Conversations and sessions remain scoped to the resolved tenant. The service
+processes deliveries in queue insertion order.
+
+- Preserve per-conversation ordering when introducing a durable queue or multiple instances.
 
 ### Completion criteria
 
@@ -97,8 +99,8 @@ read and rename their own tenant. Both use bearer tokens.
 
 ## Current Temporary Decisions
 
-- The queue is an in-memory buffered Go channel.
+- Each worker reads from a buffered in-memory Go channel.
 - Processing failures are logged but not retried.
 - Text messages are echoed; interactive messages are currently ignored by the messaging processor.
 - Receipt idempotency prevents repeated webhook handoff but does not guarantee successful processing.
-- The service runs as a single process and does not guarantee per-conversation ordering.
+- The service runs as a single process; ordering is local to its in-memory queues.

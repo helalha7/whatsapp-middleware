@@ -21,6 +21,11 @@ type Identity struct {
 
 type identityKey struct{}
 
+func IdentityFromContext(ctx context.Context) (Identity, bool) {
+	identity, ok := ctx.Value(identityKey{}).(Identity)
+	return identity, ok
+}
+
 type IdentityStore interface {
 	GetIdentity(ctx context.Context, hash [sha256.Size]byte) (*Identity, error)
 }
@@ -53,7 +58,7 @@ func Authenticate(tokens IdentityStore, next http.Handler) http.Handler {
 
 func RequireRole(role account.Role, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, ok := r.Context().Value(identityKey{}).(Identity)
+		identity, ok := IdentityFromContext(r.Context())
 		if !ok {
 			authenticationRequired(w, r)
 			return

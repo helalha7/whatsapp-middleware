@@ -45,7 +45,8 @@ The current architecture is suitable for development and an MVP. This document t
 
 ## Priority 4: Security
 
-Tenant administration endpoints require a valid platform admin bearer token.
+Platform admins can manage all tenants. Tenant owners can read and rename only
+their own tenant. Both use bearer tokens.
 
 - Rate-limit account sign-in attempts.
 - Encrypt tenant access tokens or move them to a secrets manager.

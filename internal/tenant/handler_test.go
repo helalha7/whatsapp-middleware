@@ -275,6 +275,17 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("expected status %d, got %d for empty name", http.StatusUnprocessableEntity, recorder.Code)
 	}
 
+	store.update = func(_ context.Context, tenant *Tenant) error {
+		if tenant.WABAID != "new-waba" || tenant.AccessToken != "replacement-token" {
+			t.Error("admin update did not apply the WhatsApp settings")
+		}
+		return nil
+	}
+	recorder = serveRequest(t, store, http.MethodPatch, "/v1/tenants/3", `{"waba_id":"new-waba","access_token":"replacement-token"}`)
+	if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), "replacement-token") {
+		t.Fatalf("expected a successful admin update without the access token, got %d", recorder.Code)
+	}
+
 	store.update = func(context.Context, *Tenant) error { return data.ErrEditConflict }
 	recorder = serveRequest(t, store, http.MethodPatch, "/v1/tenants/3", `{"name":"New Name"}`)
 	if recorder.Code != http.StatusConflict {
@@ -303,31 +314,39 @@ func TestDelete(t *testing.T) {
 }
 
 type stubIdentityStore struct {
-	hash [sha256.Size]byte
-	role account.Role
+	hash     [sha256.Size]byte
+	identity token.Identity
 }
 
 func (s stubIdentityStore) GetIdentity(_ context.Context, hash [sha256.Size]byte) (*token.Identity, error) {
 	if hash != s.hash {
 		return nil, data.ErrRecordNotFound
 	}
-	return &token.Identity{Username: "test-user", Role: s.role}, nil
+	return &s.identity, nil
 }
 
-func TestTenantRoutesRequirePlatformAdmin(t *testing.T) {
+func TestTenantRouteAuthorization(t *testing.T) {
 	plaintext, record, err := token.New("test-user", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenantID := 3
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, nil, stubIdentityStore{hash: record.Hash, role: account.RoleTenantOwner})
+	RegisterRoutes(mux, nil, stubIdentityStore{
+		hash:     record.Hash,
+		identity: token.Identity{Username: record.Username, Role: account.RoleTenantOwner, TenantID: &tenantID},
+	})
 
-	routes := []struct{ method, path string }{
-		{http.MethodPost, "/v1/tenants"},
-		{http.MethodGet, "/v1/tenants"},
-		{http.MethodGet, "/v1/tenants/3"},
-		{http.MethodPatch, "/v1/tenants/3"},
-		{http.MethodDelete, "/v1/tenants/3"},
+	routes := []struct {
+		method     string
+		path       string
+		wantStatus int
+	}{
+		{http.MethodPost, "/v1/tenants", http.StatusForbidden},
+		{http.MethodGet, "/v1/tenants", http.StatusForbidden},
+		{http.MethodGet, "/v1/tenants/4", http.StatusNotFound},
+		{http.MethodPatch, "/v1/tenants/4", http.StatusNotFound},
+		{http.MethodDelete, "/v1/tenants/3", http.StatusForbidden},
 	}
 	for _, route := range routes {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
@@ -341,8 +360,68 @@ func TestTenantRoutesRequirePlatformAdmin(t *testing.T) {
 			request.Header.Set("Authorization", "Bearer "+plaintext)
 			response = httptest.NewRecorder()
 			mux.ServeHTTP(response, request)
+			if response.Code != route.wantStatus {
+				t.Fatalf("with a tenant-owner token: got %d, want %d", response.Code, route.wantStatus)
+			}
+		})
+	}
+}
+
+func TestTenantOwnerCanViewAndRenameOwnTenant(t *testing.T) {
+	tenantID := 3
+	owner := token.Identity{Username: "test-owner", Role: account.RoleTenantOwner, TenantID: &tenantID}
+	business := Tenant{
+		ID:                 tenantID,
+		Version:            2,
+		Name:               "Demo Business",
+		WABAID:             "waba-1",
+		PhoneNumberID:      "phone-1",
+		DisplayPhoneNumber: "15550100123",
+	}
+	store := &stubStore{
+		get: func(_ context.Context, id int) (*Tenant, error) {
+			if id != business.ID {
+				t.Fatalf("looked up tenant %d, want %d", id, business.ID)
+			}
+			tenant := business
+			return &tenant, nil
+		},
+		update: func(_ context.Context, updated *Tenant) error {
+			want := business
+			want.Name = "New Name"
+			if *updated != want {
+				t.Error("owner update should change only the tenant name")
+			}
+			return nil
+		},
+	}
+
+	response := serveRequestAs(t, store, owner, http.MethodGet, "/v1/tenants/3", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("owner GET: got %d, want %d", response.Code, http.StatusOK)
+	}
+	response = serveRequestAs(t, store, owner, http.MethodPatch, "/v1/tenants/3", `{"name":"New Name"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("owner PATCH: got %d, want %d", response.Code, http.StatusOK)
+	}
+	var result struct {
+		Tenant Tenant `json:"tenant"`
+	}
+	decodeResponse(t, response, &result)
+	if result.Tenant.Name != "New Name" {
+		t.Errorf("response name: got %q, want New Name", result.Tenant.Name)
+	}
+}
+
+func TestTenantOwnerCannotUpdateWhatsAppSettings(t *testing.T) {
+	tenantID := 3
+	owner := token.Identity{Username: "test-owner", Role: account.RoleTenantOwner, TenantID: &tenantID}
+	for _, field := range []string{"waba_id", "phone_number_id", "display_phone_number", "access_token", "ACCESS_TOKEN"} {
+		t.Run(field, func(t *testing.T) {
+			body := `{"name":"New Name","` + field + `":null}`
+			response := serveRequestAs(t, nil, owner, http.MethodPatch, "/v1/tenants/3", body)
 			if response.Code != http.StatusForbidden {
-				t.Fatalf("with a tenant-owner token: got %d, want %d", response.Code, http.StatusForbidden)
+				t.Fatalf("got %d, want %d", response.Code, http.StatusForbidden)
 			}
 		})
 	}
@@ -350,13 +429,19 @@ func TestTenantRoutesRequirePlatformAdmin(t *testing.T) {
 
 func serveRequest(t *testing.T, store store, method string, path string, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	admin := token.Identity{Username: "test-admin", Role: account.RolePlatformAdmin}
+	return serveRequestAs(t, store, admin, method, path, body)
+}
 
-	plaintext, record, err := token.New("test-user", time.Hour)
+func serveRequestAs(t *testing.T, store store, identity token.Identity, method string, path string, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	plaintext, record, err := token.New(identity.Username, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, store, stubIdentityStore{hash: record.Hash, role: account.RolePlatformAdmin})
+	RegisterRoutes(mux, store, stubIdentityStore{hash: record.Hash, identity: identity})
 
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")

@@ -1,0 +1,567 @@
+openapi: 3.1.0
+info:
+  title: WhatsApp Middleware API
+  version: 1.0.0
+  description: Account tokens, tenant administration, and the Meta WhatsApp webhook.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Tokens
+    description: Sign in as a platform admin or tenant owner, and revoke bearer tokens.
+  - name: Tenants
+    description: Platform admins can manage all tenants. Tenant owners can read and rename their own tenant.
+  - name: Webhooks
+    description: Meta verifies and delivers WhatsApp notifications through these endpoints.
+security:
+  - bearerAuth: []
+paths:
+  /v1/tokens:
+    post:
+      tags: [Tokens]
+      operationId: issueToken
+      summary: Sign in and issue a bearer token
+      description: The token expires after eight hours. The raw token is returned only when issued.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+            example:
+              username: example-admin
+              password: ExamplePassword123
+      responses:
+        '201':
+          description: Token created.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token:
+                    type: string
+                    description: Opaque, URL-safe bearer token.
+                  expires_at: {type: string, format: date-time}
+              example:
+                token: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+                expires_at: '2026-01-01T17:00:00Z'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          description: Unknown username or incorrect password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: invalid username or password
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tokens/current:
+    delete:
+      tags: [Tokens]
+      operationId: revokeToken
+      summary: Revoke the supplied bearer token
+      description: A well-formed token returns 204 even if it has already been revoked.
+      responses:
+        '204':
+          description: Revocation complete. No response body.
+        '401':
+          description: The Authorization header contains no bearer token or a malformed one.
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/BearerChallenge'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: a bearer token is required
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tenants:
+    get:
+      tags: [Tenants]
+      operationId: listTenants
+      summary: List tenants
+      description: Requires a platform admin bearer token.
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: page_size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: sort
+          in: query
+          description: Prefix a column with `-` for descending order.
+          schema:
+            type: string
+            enum: [id, '-id', created_at, '-created_at', name, '-name']
+            default: id
+          example: '-created_at'
+      responses:
+        '200':
+          description: A page of tenants and pagination metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants, metadata]
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Tenant'
+                  metadata:
+                    $ref: '#/components/schemas/PaginationMetadata'
+              example:
+                tenants:
+                  - id: 1
+                    created_at: '2026-01-01T09:00:00Z'
+                    name: Example Clinic
+                    waba_id: '100000000000001'
+                    phone_number_id: '100000000000002'
+                    display_phone_number: '15550100123'
+                metadata:
+                  current_page: 1
+                  page_size: 20
+                  first_page: 1
+                  last_page: 1
+                  total_records: 1
+        '400':
+          description: The page or page_size parameter is not an integer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'query parameter "page" must be an integer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Tenants]
+      operationId: createTenant
+      summary: Create a tenant and its owner account
+      description: Requires a platform admin bearer token. The tenant and its owner account are saved together.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenant'
+            example:
+              name: Example Clinic
+              waba_id: '100000000000001'
+              phone_number_id: '100000000000002'
+              display_phone_number: '15550100123'
+              access_token: YOUR_META_ACCESS_TOKEN
+              username: example-owner
+              password: ExamplePassword123
+      responses:
+        '201':
+          description: Tenant and owner account created.
+          headers:
+            Location:
+              description: Path of the created tenant.
+              schema: {type: string}
+              example: /v1/tenants/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The username or a WhatsApp account identifier is already in use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: a record with these details already exists
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tenants/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The internal tenant ID.
+        schema: {type: integer, format: int64, minimum: 1}
+        example: 1
+    get:
+      tags: [Tenants]
+      operationId: getTenant
+      summary: Get a tenant
+      description: Platform admins can view any tenant. Tenant owners can view only their own tenant.
+      responses:
+        '200':
+          $ref: '#/components/responses/TenantFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Tenants]
+      operationId: updateTenant
+      summary: Update a tenant's WhatsApp business settings
+      description: |
+        Platform admins can update any tenant. Tenant owners can update only
+        `name` on their own tenant. Omitted fields keep their current values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenant'
+            example:
+              name: Example Clinic Downtown
+      responses:
+        '200':
+          $ref: '#/components/responses/TenantFound'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A tenant owner supplied a field other than `name` that only platform admins can update.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: tenant owners can only update the tenant name
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '409':
+          description: A WhatsApp account identifier is already in use, or the tenant changed before the update could be saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: the tenant changed before the update could be saved
+        '422':
+          description: The update has no fields, or one or more fields are invalid.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/ValidationError'
+              examples:
+                emptyUpdate:
+                  value:
+                    error: provide at least one tenant field to update
+                invalidFields:
+                  value:
+                    error:
+                      name: must be provided
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Tenants]
+      operationId: deleteTenant
+      summary: Delete a tenant
+      description: |
+        Requires a platform admin bearer token. Also deletes the linked owner
+        account and its tokens, plus the tenant's conversations, chat sessions,
+        messages, and inbound webhook receipts.
+      responses:
+        '204':
+          description: Tenant deleted. No response body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/webhooks:
+    get:
+      tags: [Webhooks]
+      operationId: verifyWebhook
+      summary: Verify the Meta webhook callback
+      security: []
+      parameters:
+        - name: hub.mode
+          in: query
+          required: true
+          schema: {type: string, const: subscribe}
+        - name: hub.verify_token
+          in: query
+          required: true
+          description: Must match the configured Meta webhook verification token.
+          schema: {type: string}
+        - name: hub.challenge
+          in: query
+          required: true
+          description: Challenge supplied by Meta and returned verbatim on success.
+          schema: {type: string}
+          example: '123456'
+      responses:
+        '200':
+          description: Verification succeeded. The response body is the challenge.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: '123456'
+        '401':
+          description: The verification mode or token is incorrect. No response body.
+    post:
+      tags: [Webhooks]
+      operationId: receiveWebhook
+      summary: Receive a signed WhatsApp notification
+      description: |
+        The request body is limited to 1 MiB. Duplicate deliveries and unsupported
+        changes are acknowledged. Acknowledgement does not indicate that a reply
+        has been sent.
+      security:
+        - metaSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookNotification'
+            example:
+              object: whatsapp_business_account
+              entry:
+                - id: '100000000000001'
+                  changes:
+                    - field: messages
+                      value:
+                        messaging_product: whatsapp
+                        metadata:
+                          display_phone_number: '15550100123'
+                          phone_number_id: '100000000000002'
+                        messages:
+                          - id: wamid.example-message
+                            from: '15550100456'
+                            timestamp: '1767258000'
+                            type: text
+                            text:
+                              body: Hello!
+      responses:
+        '200':
+          description: Notification acknowledged. No response body.
+        '400':
+          description: The body could not be read, is too large, or is an invalid webhook notification.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: "invalid webhook payload\n"
+        '401':
+          description: Meta's signature header is missing or invalid.
+          content:
+            text/plain:
+              schema: {type: string}
+              example: "invalid signature\n"
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque account token returned by `POST /v1/tokens`.
+    metaSignature:
+      type: apiKey
+      in: header
+      name: X-Hub-Signature-256
+      description: HMAC-SHA256 of the raw request body using the Meta app secret, sent as `sha256=<hex digest>`.
+  headers:
+    BearerChallenge:
+      schema: {type: string, const: Bearer}
+  responses:
+    TenantFound:
+      description: Tenant details.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TenantResponse'
+    InvalidJSON:
+      description: The JSON body is missing, invalid, too large, or contains unknown fields.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: body contains badly-formed JSON
+    Unauthorized:
+      description: The bearer token is missing, invalid, expired, or revoked.
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/BearerChallenge'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: a valid bearer token is required
+    Forbidden:
+      description: The account is authenticated but does not have the platform_admin role.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: insufficient permissions
+    TenantNotFound:
+      description: The tenant ID is invalid, the tenant does not exist, or a tenant owner requested a different tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: couldn't find the requested resource
+    ValidationFailed:
+      description: One or more fields failed validation. The response identifies them by name.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+    InternalError:
+      description: The server could not complete the request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    CreateTenant:
+      type: object
+      additionalProperties: false
+      required: [name, waba_id, phone_number_id, display_phone_number, access_token, username, password]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 150}
+        waba_id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Must match Meta's `entry[].id` for this business.
+        phone_number_id: {type: string, minLength: 1, maxLength: 100}
+        display_phone_number: {type: string, minLength: 1, maxLength: 30}
+        access_token:
+          type: string
+          minLength: 1
+          writeOnly: true
+          description: Meta access token for sending WhatsApp messages.
+        username:
+          type: string
+          minLength: 5
+          maxLength: 64
+          pattern: '^[ -~]+$'
+          description: Globally unique and case-insensitive. Leading and trailing whitespace is trimmed.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          writeOnly: true
+          description: At most 72 bytes.
+    UpdateTenant:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 150}
+        waba_id: {type: string, minLength: 1, maxLength: 100}
+        phone_number_id: {type: string, minLength: 1, maxLength: 100}
+        display_phone_number: {type: string, minLength: 1, maxLength: 30}
+        access_token: {type: string, minLength: 1, writeOnly: true}
+    Tenant:
+      type: object
+      required: [id, created_at, name, waba_id, phone_number_id, display_phone_number]
+      properties:
+        id: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        name: {type: string}
+        waba_id: {type: string}
+        phone_number_id: {type: string}
+        display_phone_number: {type: string}
+    TenantResponse:
+      type: object
+      required: [tenant]
+      properties:
+        tenant:
+          $ref: '#/components/schemas/Tenant'
+      examples:
+        - tenant:
+            id: 1
+            created_at: '2026-01-01T09:00:00Z'
+            name: Example Clinic
+            waba_id: '100000000000001'
+            phone_number_id: '100000000000002'
+            display_phone_number: '15550100123'
+    PaginationMetadata:
+      type: object
+      description: Empty when no tenants exist. A page beyond the last page returns an empty tenant list with metadata for the existing records.
+      properties:
+        current_page: {type: integer}
+        page_size: {type: integer}
+        first_page: {type: integer}
+        last_page: {type: integer}
+        total_records: {type: integer}
+    WebhookNotification:
+      type: object
+      required: [object, entry]
+      properties:
+        object: {type: string, const: whatsapp_business_account}
+        entry:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                description: WhatsApp Business Account ID, required for entries containing messages.
+              changes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field:
+                      type: string
+                      description: Only `messages` changes are considered for processing.
+                    value:
+                      type: object
+                      description: Meta payload describing messages, delivery statuses, or other changes.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    ValidationError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: {type: string}

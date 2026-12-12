@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,8 +51,8 @@ func RegisterRoutes(
 
 	mux.Handle("POST /v1/tenants", requireAdmin(h.Create))
 	mux.Handle("GET /v1/tenants", requireAdmin(h.GetAll))
-	mux.Handle("GET /v1/tenants/{id}", requireAdmin(h.Get))
-	mux.Handle("PATCH /v1/tenants/{id}", requireAdmin(h.Update))
+	mux.Handle("GET /v1/tenants/{id}", token.Authenticate(tokens, http.HandlerFunc(h.Get)))
+	mux.Handle("PATCH /v1/tenants/{id}", token.Authenticate(tokens, http.HandlerFunc(h.Update)))
 	mux.Handle("DELETE /v1/tenants/{id}", requireAdmin(h.Delete))
 }
 
@@ -170,6 +171,9 @@ func (h *handler) Get(
 		httpx.ResourceNotFoundResponse(w, r)
 		return
 	}
+	if _, ok := authorizeTenant(w, r, id); !ok {
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -201,10 +205,13 @@ func (h *handler) Update(
 		httpx.ResourceNotFoundResponse(w, r)
 		return
 	}
+	role, ok := authorizeTenant(w, r, id)
+	if !ok {
+		return
+	}
 
-	var input tenantInput
-	if err := httpx.ReadJSON(w, r, &input); err != nil {
-		httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
+	input, ok := readTenantUpdate(w, r, role)
+	if !ok {
 		return
 	}
 	if input == (tenantInput{}) {
@@ -255,6 +262,56 @@ func (h *handler) Delete(
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func authorizeTenant(w http.ResponseWriter, r *http.Request, id int) (account.Role, bool) {
+	identity, ok := token.IdentityFromContext(r.Context())
+	if !ok {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		httpx.ErrorResponse(w, r, http.StatusUnauthorized, "a valid bearer token is required")
+		return "", false
+	}
+
+	switch identity.Role {
+	case account.RolePlatformAdmin:
+		return identity.Role, true
+	case account.RoleTenantOwner:
+		if identity.TenantID != nil && *identity.TenantID == id {
+			return identity.Role, true
+		}
+	}
+
+	httpx.ResourceNotFoundResponse(w, r)
+	return "", false
+}
+
+func readTenantUpdate(w http.ResponseWriter, r *http.Request, role account.Role) (tenantInput, bool) {
+	if role == account.RolePlatformAdmin {
+		var input tenantInput
+		if err := httpx.ReadJSON(w, r, &input); err != nil {
+			httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
+			return tenantInput{}, false
+		}
+		return input, true
+	}
+
+	// Recognize admin-only fields so their presence is forbidden even when they are null.
+	var input struct {
+		Name               *string         `json:"name"`
+		WABAID             json.RawMessage `json:"waba_id"`
+		PhoneNumberID      json.RawMessage `json:"phone_number_id"`
+		DisplayPhoneNumber json.RawMessage `json:"display_phone_number"`
+		AccessToken        json.RawMessage `json:"access_token"`
+	}
+	if err := httpx.ReadJSON(w, r, &input); err != nil {
+		httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
+		return tenantInput{}, false
+	}
+	if input.WABAID != nil || input.PhoneNumberID != nil || input.DisplayPhoneNumber != nil || input.AccessToken != nil {
+		httpx.ErrorResponse(w, r, http.StatusForbidden, "tenant owners can only update the tenant name")
+		return tenantInput{}, false
+	}
+	return tenantInput{Name: input.Name}, true
 }
 
 func (input tenantInput) applyTo(tenant *Tenant) {

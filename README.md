@@ -4,6 +4,8 @@ A Go service that receives WhatsApp Cloud API webhooks, normalizes inbound messa
 
 The current MVP behavior echoes inbound text messages back to the sender. The planned business information, service inquiry, and WhatsApp location replies are described below.
 
+See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and example requests.
+
 ## Message Flow
 
 ```text
@@ -239,9 +241,9 @@ stores unique usernames and bcrypt password hashes, with at most one account
 linked to each tenant. Stop the service before applying the migration that
 moves existing credentials into `accounts`, then restart with the updated code.
 
-Tenant administration requires a platform admin bearer token from
-`POST /v1/tokens`. Register the WhatsApp business and its login account before
-sending webhook messages:
+Tenant routes require a bearer token from `POST /v1/tokens`. A platform admin
+registers the WhatsApp business and its login account before it can receive
+webhook messages:
 
 ```bash
 curl --request POST http://localhost:8080/v1/tenants \
@@ -262,15 +264,17 @@ The `waba_id` must match `entry[].id` in incoming Meta webhook payloads.
 Use a unique, case-insensitive username of 5–64 printable ASCII characters and
 a password of at least 8 characters and at most 72 bytes.
 
-| Endpoint | Behavior |
-| --- | --- |
-| `GET /v1/tenants` | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
-| `GET /v1/tenants/{id}` | Get one tenant. |
-| `PATCH /v1/tenants/{id}` | Update the fields supplied in the request. An omitted access token is preserved. |
-| `DELETE /v1/tenants/{id}` | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
+| Endpoint | Access | Behavior |
+| --- | --- | --- |
+| `POST /v1/tenants` | Platform admin | Create a tenant and its owner account. |
+| `GET /v1/tenants` | Platform admin | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
+| `GET /v1/tenants/{id}` | Platform admin or that tenant's owner | Get one tenant. |
+| `PATCH /v1/tenants/{id}` | Platform admin or that tenant's owner | Owners can update only `name`. Admins can also update WhatsApp IDs, the display phone number, and the access token. |
+| `DELETE /v1/tenants/{id}` | Platform admin | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
 
-Missing, invalid, expired, or revoked tokens receive `401`. A valid
-tenant-owner token receives `403` on these endpoints.
+Missing, invalid, expired, or revoked tokens receive `401`. Tenant owners get
+`404` if they try to read or update another tenant, and `403` if they try to
+use an admin-only route or supply an admin-only update field.
 
 ## Account Tokens
 

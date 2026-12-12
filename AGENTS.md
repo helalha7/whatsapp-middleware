@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This service receives WhatsApp Cloud API webhooks and routes normalized inbound messages to in-memory queues partitioned by WhatsApp customer ID. The current messaging workflow echoes text; AI response generation will be introduced behind the messaging layer later.
+This service receives WhatsApp Cloud API webhooks and routes normalized inbound messages to in-memory queues partitioned by WhatsApp customer ID. Gemini replies use the active chat session and tenant profile when configured; otherwise the service echoes text.
 
 Tenant owners can configure a business profile after signing in. The next planned workflow adds weekly business and service hours, service catalogs, and native WhatsApp location replies. The schema and behavior documented in `README.md` are the source of truth for that work; do not describe planned functionality as already implemented.
 
@@ -16,7 +16,7 @@ Read `README.md` for setup and system behavior. Read `TECHNICAL_ROADMAP.md` befo
 - `internal/idempotency`: persistence for received message IDs.
 - `internal/queue`: generic queue implementation; do not add WhatsApp-specific logic.
 - `internal/worker`: generic concurrency; do not import tenant, sender, listener or Meta-specific packages.
-- `internal/messaging`: coordinate message workflows, including future AI calls.
+- `internal/messaging`: coordinate message workflows, including AI calls.
 - `internal/sender`: own outbound WhatsApp HTTP requests and Meta response handling.
 - `internal/tenant`: own tenant domain data and persistence.
 - Business profile, hours, and service-catalog persistence belong in dedicated domain packages; do not put their query logic in `listener`, `sender`, or generic queue/worker packages.
@@ -83,7 +83,7 @@ goose -dir migrations validate
 ## Messaging and AI Rules
 
 - `messaging.Processor` owns workflow coordination.
-- A future `ai` package should interpret content and generate responses only.
+- `internal/ai` interprets content and generates responses.
 - AI code must not call WhatsApp directly; delivery remains in `sender`.
 - Business-information and service tools return tenant-scoped domain data to the messaging workflow; they must not send WhatsApp messages themselves.
 - General business questions use the business profile and weekly hours. Service inquiries use active services and their effective hours.

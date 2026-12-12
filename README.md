@@ -2,7 +2,7 @@
 
 A Go service that receives WhatsApp Cloud API webhooks, normalizes inbound messages, prevents duplicate webhook handoff, and processes messages asynchronously through a worker pool.
 
-The current messaging workflow echoes inbound text messages back to the sender. Tenant owners can manage their business profile; business information, service, and location replies are planned.
+Tenant owners can manage their business profile. When Gemini is configured, the service uses that profile to answer inbound WhatsApp text messages. Otherwise, it echoes text.
 
 See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and
 example requests, or import the [Postman collection](docs/whatsapp-middleware.postman_collection.json).
@@ -25,11 +25,12 @@ Messaging processor
     ├── Conversation upsert
     ├── Active chat-session selection
     ├── Inbound message persistence and session activity update
-    ├── Active-session history lookup
+    ├── Active chat-session history lookup
+    ├── Gemini with session history and tenant-scoped profile lookup, or echo
     ├── WhatsApp sender
     └── Outbound message persistence
             ↓
-      Echoed text response
+      WhatsApp text reply
 ```
 
 ## Package Responsibilities
@@ -49,6 +50,7 @@ Messaging processor
 | `internal/queue`        | Generic buffered in-memory queues and routing by key                         |
 | `internal/worker`       | Generic concurrent worker pool                                                |
 | `internal/messaging`    | Coordinates inbound message processing and responses                          |
+| `internal/ai`           | Generates Gemini replies using a read-only, tenant-scoped business profile tool |
 | `internal/sender`       | Sends messages through the WhatsApp Cloud API                                 |
 | `internal/tenant`       | Tenant model, persistence and HTTP endpoints                                  |
 | `internal/business`     | Tenant-owned business profile validation, persistence and HTTP endpoints      |
@@ -81,15 +83,33 @@ curl --request PUT http://localhost:8080/v1/tenants/me/business \
   --json '{"name":"Nar Barber","timezone":"Asia/Jerusalem"}'
 ```
 
-### Planned workflow tools
+### Gemini customer-service replies
 
-The messaging workflow will use the tenant resolved from the inbound webhook
-to load the profile, opening hours, and active services.
+Add a [Gemini API key](https://aistudio.google.com/app/apikey) to your local `.env`
+and run the service:
 
-| Workflow tool              | Data returned                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `get_business_information` | Business name, description, street address, timezone, weekly opening hours, walk-in policy, and optional map coordinates |
-| `get_services`             | Active services with their ID, name, optional description, duration in minutes, price in ILS, and effective weekly hours |
+```dotenv
+GEMINI_API_KEY=your-key
+```
+
+```bash
+go run ./cmd
+```
+
+With the Meta webhook configured, send **“Do you take walk-ins?”** to the
+WhatsApp number of a tenant with a saved profile. For Nar Barber, the reply
+should convey the saved policy: walk-ins are welcome when a chair is available.
+Follow up with **“What about Saturday?”** in the same session to try the
+conversation context. No tenant ID is needed: the service resolves it from the
+verified webhook's WhatsApp Business Account ID.
+
+Gemini calls `get_business_information` without arguments. The service reads
+that tenant's business name, description, address, timezone, walk-in policy,
+and optional map pin from MySQL. Gemini receives the active session's customer
+messages and assistant replies, including the latest message, plus the profile
+data. WhatsApp delivery and reply persistence stay in the messaging workflow.
+Opening hours, service prices, bookings, and native location replies are
+outside this version.
 
 ### Business database schema
 
@@ -185,8 +205,8 @@ On save, the middleware validates that both coordinates are present and finite w
 
 ### Planned WhatsApp replies
 
-- For a service inquiry, the application workflow uses `get_services` to fetch the tenant's active service catalog and sends a text reply. For questions about when a service is offered, use its effective weekly hours.
-- For general business questions such as opening hours, the workflow uses `get_business_information` and sends a text reply.
+- Add `get_services` to retrieve active services with their prices, durations, and effective weekly hours.
+- Extend `get_business_information` to include weekly business hours.
 - When the customer asks where the business is, `internal/messaging` requests a location reply if both coordinates are available. The reply uses the business name, address, and coordinates from the tenant's business profile. When the pin is missing, send the street address as text if available. If neither is configured, tell the customer the location is unavailable.
 - `internal/sender` exposes `SendLocationMessage` alongside `SendTextMessage`. It serializes the native WhatsApp `location` payload and sends it through the existing WhatsApp messages endpoint. Record the outbound reply in the active chat session with its message type.
 
@@ -219,6 +239,8 @@ Configure these values:
 | `app_secret`              | Meta application secret used to verify webhook signatures      |
 | `db_dsn`                  | MySQL DSN used by the service                                  |
 | `ai_session_idle_timeout` | Inactivity before a new chat session starts; defaults to `10m` |
+| `GEMINI_API_KEY`          | Enables Gemini replies when set; leave blank for echo mode    |
+| `GEMINI_MODEL`            | Gemini model to use; defaults to `gemini-3.5-flash-lite`        |
 
 Do not commit `.env` or real access tokens.
 
@@ -334,9 +356,9 @@ curl --request DELETE http://localhost:8080/v1/tokens/current \
 
 Inbound and outbound messages are assigned to the same chat session. Both
 directions update session activity, and a new session begins after the
-configured inactivity timeout. Session history queries return both directions
-for future AI context. The temporary echo response renders only inbound text to
-avoid recursively embedding earlier transcript echoes.
+configured inactivity timeout. Gemini uses the active session's history in
+order through the newest customer message. Messages from older sessions are
+excluded. Echo mode uses only the active session's inbound text.
 
 Messages from the same WhatsApp customer go to the same worker. Within one
 running instance, that worker processes them in queue order and saves each
@@ -368,7 +390,7 @@ goose -dir migrations validate
 
 - The queues are in memory and messages are lost if the process exits before processing them.
 - Processing failures are logged but not retried.
-- Only text messages currently receive a response. The temporary response echoes all customer messages in the active chat session.
+- Only text messages currently receive a response.
 - Interactive messages are normalized but currently ignored by the messaging processor.
 - Processing order follows queue insertion; Meta deliveries that arrive out of order are not reordered.
 - Tenant access tokens are stored in MySQL as plaintext.

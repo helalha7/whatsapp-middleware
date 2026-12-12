@@ -12,7 +12,7 @@ type Store struct {
 	DB *sql.DB
 }
 
-func (s *Store) Get(ctx context.Context, tenantID int) (*Profile, error) {
+func (s *Store) Get(ctx context.Context, tenantID int64) (*Profile, error) {
 	query := `
 		SELECT name, description, address, timezone, walk_in_policy, latitude, longitude
 		FROM business_information

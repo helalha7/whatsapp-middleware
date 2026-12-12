@@ -33,14 +33,13 @@ processes deliveries in queue insertion order.
 
 ## Priority 3: Messaging Workflow
 
-Tenant owners can create and edit their business profile. Weekly hours, service
-catalogs, and using that data for WhatsApp replies are still planned.
+Gemini uses the active chat session as context for follow-ups and answers
+business questions from the tenant's profile. Weekly hours, service catalogs,
+and native location replies are still planned.
 
 - Decide how interactive button and list replies should be processed.
 - Do not report ignored message types as successfully processed.
 - Add support for required media types such as images, audio, documents, and video.
-- Introduce an AI responder interface in `internal/messaging` when AI integration begins.
-- Use the persisted message history as context when the AI workflow is introduced.
 
 ### Completion criteria
 
@@ -101,6 +100,6 @@ read and rename their own tenant. Both use bearer tokens.
 
 - Each worker reads from a buffered in-memory Go channel.
 - Processing failures are logged but not retried.
-- Text messages are echoed; interactive messages are currently ignored by the messaging processor.
+- Text messages use Gemini when configured and echo mode otherwise. Interactive messages are currently ignored by the messaging processor.
 - Receipt idempotency prevents repeated webhook handoff but does not guarantee successful processing.
 - The service runs as a single process; ordering is local to its in-memory queues.

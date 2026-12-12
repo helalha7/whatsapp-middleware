@@ -3,6 +3,7 @@ package messaging
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -101,7 +102,13 @@ func (s *stubMessageStore) ListBySessionThrough(
 ) ([]messagedomain.Message, error) {
 	s.listedSessionID = chatSessionID
 	s.throughID = messageID
-	return s.messages, s.listError
+	var history []messagedomain.Message
+	for _, message := range s.messages {
+		if message.ChatSessionID == chatSessionID && message.ID <= messageID {
+			history = append(history, message)
+		}
+	}
+	return history, s.listError
 }
 
 type stubTextMessageSender struct {
@@ -138,7 +145,7 @@ func TestProcessEchoesTextMessage(t *testing.T) {
 		},
 	}
 	sender := &stubTextMessageSender{}
-	processor := NewProcessor(tenants, conversations, chatSessions, messages, sender, 10*time.Minute)
+	processor := NewProcessor(tenants, conversations, chatSessions, messages, sender, 10*time.Minute, nil)
 
 	err := processor.Process(context.Background(), event.InboundMessage{
 		WhatsAppMessageID:     "wamid.message-id",
@@ -195,6 +202,68 @@ func TestProcessEchoesTextMessage(t *testing.T) {
 	}
 }
 
+type responderFunc func(context.Context, int64, []messagedomain.Message) (string, error)
+
+func (f responderFunc) Reply(ctx context.Context, tenantID int64, history []messagedomain.Message) (string, error) {
+	return f(ctx, tenantID, history)
+}
+
+func TestProcessUsesOnlyActiveSessionForAIReply(t *testing.T) {
+	const reply = "Yes, walk-ins are welcome when a chair is available."
+	const sessionID = 31
+	inbound := textMessage()
+	inbound.TextContent.Body = "What about Saturday?"
+	tenants := &stubTenantCredentialsStore{tenantID: 17, token: "access-token"}
+	earlierQuestion := messagedomain.Message{ID: 19, ChatSessionID: sessionID, Direction: messagedomain.DirectionInbound, Content: "Do you take walk-ins?"}
+	earlierReply := messagedomain.Message{ID: 20, ChatSessionID: sessionID, Direction: messagedomain.DirectionOutbound, Content: reply}
+	messages := &stubMessageStore{
+		messageID: 21,
+		messages: []messagedomain.Message{
+			{ID: 18, ChatSessionID: 30, Direction: messagedomain.DirectionInbound, Content: "Old session"},
+			earlierQuestion,
+			earlierReply,
+			{ID: 22, ChatSessionID: sessionID, Direction: messagedomain.DirectionInbound, Content: "Later message"},
+		},
+	}
+	sender := &stubTextMessageSender{}
+	processor := NewProcessor(
+		tenants,
+		&stubConversationStore{conversationID: 12},
+		&stubChatSessionStore{sessionID: sessionID},
+		messages,
+		sender,
+		10*time.Minute,
+		responderFunc(func(_ context.Context, id int64, history []messagedomain.Message) (string, error) {
+			want := []messagedomain.Message{earlierQuestion, earlierReply, {
+				ID:                21,
+				ConversationID:    12,
+				ChatSessionID:     sessionID,
+				WhatsAppMessageID: inbound.WhatsAppMessageID,
+				Direction:         messagedomain.DirectionInbound,
+				Content:           inbound.TextContent.Body,
+			}}
+			if id != tenants.tenantID || !slices.Equal(history, want) {
+				t.Fatalf("unexpected responder input: tenant=%d history=%+v", id, history)
+			}
+			return reply, nil
+		}),
+	)
+
+	if err := processor.Process(t.Context(), inbound); err != nil {
+		t.Fatal(err)
+	}
+	if tenants.wabaID != inbound.BusinessAccountID || sender.message != reply || sender.receiverPhoneNumber != inbound.CustomerWhatsAppID {
+		t.Fatal("AI reply did not use the inbound tenant and recipient")
+	}
+	if len(messages.messages) != 6 {
+		t.Fatalf("expected two new messages, got %d total", len(messages.messages))
+	}
+	saved := messages.messages[5]
+	if saved.Direction != messagedomain.DirectionOutbound || saved.Content != reply || saved.ChatSessionID != sessionID {
+		t.Fatalf("unexpected persisted AI reply: %+v", saved)
+	}
+}
+
 func TestProcessIgnoresUnsupportedMessageType(t *testing.T) {
 	processor := NewProcessor(
 		&stubTenantCredentialsStore{},
@@ -203,6 +272,7 @@ func TestProcessIgnoresUnsupportedMessageType(t *testing.T) {
 		&stubMessageStore{},
 		&stubTextMessageSender{},
 		10*time.Minute,
+		nil,
 	)
 
 	err := processor.Process(context.Background(), event.InboundMessage{
@@ -291,6 +361,7 @@ func TestProcessReturnsErrors(t *testing.T) {
 				&stubMessageStore{messageID: 21, inboundError: tt.inboundError, listError: tt.listError, outboundError: tt.outboundError},
 				&stubTextMessageSender{err: tt.senderError},
 				10*time.Minute,
+				nil,
 			)
 			err := processor.Process(context.Background(), tt.message)
 			if tt.wantError == databaseError || tt.wantError == conversationError || tt.wantError == chatSessionError || tt.wantError == inboundMessageError || tt.wantError == messageListError || tt.wantError == senderError || tt.wantError == outboundMessageError {

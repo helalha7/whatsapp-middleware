@@ -4,6 +4,7 @@ import (
 	"flag"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -19,6 +20,8 @@ type config struct {
 	}
 	ai struct {
 		sessionIdleTimeout time.Duration
+		geminiAPIKey       string
+		geminiModel        string
 	}
 }
 
@@ -40,6 +43,8 @@ func loadConfig() config {
 	cfg.meta.verifyToken = requiredEnvironmentVariable("verify_token")
 	cfg.meta.appSecret = requiredEnvironmentVariable("app_secret")
 	cfg.db.dsn = requiredEnvironmentVariable("db_dsn")
+	cfg.ai.geminiAPIKey = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+	cfg.ai.geminiModel = strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
 	cfg.ai.sessionIdleTimeout = durationEnvironmentVariable(
 		"ai_session_idle_timeout",
 		10*time.Minute,

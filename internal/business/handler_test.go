@@ -14,9 +14,9 @@ import (
 	"github.com/helalha7/whatsapp-middleware/internal/token"
 )
 
-type profileStoreStub map[int]Profile
+type profileStoreStub map[int64]Profile
 
-func (s profileStoreStub) Get(_ context.Context, tenantID int) (*Profile, error) {
+func (s profileStoreStub) Get(_ context.Context, tenantID int64) (*Profile, error) {
 	profile, ok := s[tenantID]
 	if !ok {
 		return nil, data.ErrRecordNotFound
@@ -85,7 +85,7 @@ func TestBusinessProfileRoutes(t *testing.T) {
 	if created.Header().Get("Location") != profilePath {
 		t.Error("profile creation did not return its location")
 	}
-	if profile := profiles[tenantID]; profile.Name != "Example Barbershop" || profile.Timezone != DefaultTimezone {
+	if profile := profiles[int64(tenantID)]; profile.Name != "Example Barbershop" || profile.Timezone != DefaultTimezone {
 		t.Error("profile creation did not use the owner tenant ID, business name, and default timezone")
 	}
 

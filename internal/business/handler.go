@@ -16,7 +16,7 @@ import (
 const profilePath = "/v1/tenants/me/business"
 
 type profileStore interface {
-	Get(ctx context.Context, tenantID int) (*Profile, error)
+	Get(ctx context.Context, tenantID int64) (*Profile, error)
 	Save(ctx context.Context, profile Profile) (*Profile, bool, error)
 }
 
@@ -43,7 +43,7 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	profile, err := h.profiles.Get(ctx, *identity.TenantID)
+	profile, err := h.profiles.Get(ctx, int64(*identity.TenantID))
 	switch {
 	case errors.Is(err, data.ErrRecordNotFound):
 		httpx.ResourceNotFoundResponse(w, r)
@@ -70,7 +70,7 @@ func (h *handler) Put(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	profile.TenantID = *identity.TenantID
+	profile.TenantID = int64(*identity.TenantID)
 	profile.Name = strings.TrimSpace(profile.Name)
 	if profile.Timezone == "" {
 		profile.Timezone = DefaultTimezone

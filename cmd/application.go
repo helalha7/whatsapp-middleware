@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/helalha7/whatsapp-middleware/internal/ai"
 	"github.com/helalha7/whatsapp-middleware/internal/business"
 	"github.com/helalha7/whatsapp-middleware/internal/event"
 	"github.com/helalha7/whatsapp-middleware/internal/listener"
@@ -22,6 +23,7 @@ const (
 	inboundQueueCapacity  = 100
 	inboundWorkerCount    = 5
 	inboundProcessTimeout = 15 * time.Second
+	geminiProcessTimeout  = 45 * time.Second
 )
 
 type application struct {
@@ -47,6 +49,18 @@ func newApplication(cfg config) (*application, error) {
 	)
 	mux := http.NewServeMux()
 	stores := newStores(db)
+	var responder messaging.TextResponder
+	processTimeout := inboundProcessTimeout
+	if cfg.ai.geminiAPIKey != "" {
+		gemini, err := ai.NewGemini(context.Background(), cfg.ai.geminiAPIKey, cfg.ai.geminiModel, stores.businesses)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		responder = gemini
+		processTimeout = geminiProcessTimeout
+		log.Println("Gemini customer-service replies enabled")
+	}
 	messageProcessor := messaging.NewProcessor(
 		stores.tenants,
 		stores.conversations,
@@ -54,6 +68,7 @@ func newApplication(cfg config) (*application, error) {
 		stores.messages,
 		sender.New(&http.Client{Timeout: 10 * time.Second}),
 		cfg.ai.sessionIdleTimeout,
+		responder,
 	)
 
 	listener.RegisterRoutes(
@@ -71,7 +86,7 @@ func newApplication(cfg config) (*application, error) {
 	}
 
 	inboundWorkers := make([]*worker.WorkerPool[event.InboundMessage], inboundWorkerCount)
-	process := processInboundMessage(messageProcessor)
+	process := processInboundMessage(messageProcessor, processTimeout)
 	for partition := range inboundWorkers {
 		inboundWorkers[partition] = worker.NewPool(1, inboundQueue.Messages(partition), process)
 	}
@@ -107,9 +122,9 @@ func (app *application) close() {
 	}
 }
 
-func processInboundMessage(processor *messaging.Processor) func(event.InboundMessage) {
+func processInboundMessage(processor *messaging.Processor, timeout time.Duration) func(event.InboundMessage) {
 	return func(message event.InboundMessage) {
-		ctx, cancel := context.WithTimeout(context.Background(), inboundProcessTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
 		if err := processor.Process(ctx, message); err != nil {

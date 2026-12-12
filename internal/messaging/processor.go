@@ -52,12 +52,17 @@ type textMessageSender interface {
 	) error
 }
 
+type TextResponder interface {
+	Reply(ctx context.Context, tenantID int64, history []messagedomain.Message) (string, error)
+}
+
 type Processor struct {
 	tenants            tenantCredentialsStore
 	conversations      conversationStore
 	chatSessions       chatSessionStore
 	messages           messageStore
 	sender             textMessageSender
+	responder          TextResponder
 	sessionIdleTimeout time.Duration
 }
 
@@ -68,6 +73,7 @@ func NewProcessor(
 	messages messageStore,
 	sender textMessageSender,
 	sessionIdleTimeout time.Duration,
+	responder TextResponder,
 ) *Processor {
 	return &Processor{
 		tenants:            tenants,
@@ -75,6 +81,7 @@ func NewProcessor(
 		chatSessions:       chatSessions,
 		messages:           messages,
 		sender:             sender,
+		responder:          responder,
 		sessionIdleTimeout: sessionIdleTimeout,
 	}
 }
@@ -124,22 +131,17 @@ func (p *Processor) Process(
 		return err
 	}
 
-	sessionMessages, err := p.messages.ListBySessionThrough(
-		ctx,
-		chatSession.ID,
-		inboundMessage.ID,
-	)
+	reply, err := p.reply(ctx, tenantID, inboundMessage)
 	if err != nil {
 		return err
 	}
-	echo := buildSessionEcho(sessionMessages)
 
 	if err := p.sender.SendTextMessage(
 		ctx,
 		message.BusinessPhoneNumberID,
 		accessToken,
 		message.CustomerWhatsAppID,
-		echo,
+		reply,
 	); err != nil {
 		return err
 	}
@@ -148,8 +150,19 @@ func (p *Processor) Process(
 		ConversationID: conversation.ID,
 		ChatSessionID:  chatSession.ID,
 		Direction:      messagedomain.DirectionOutbound,
-		Content:        echo,
+		Content:        reply,
 	})
+}
+
+func (p *Processor) reply(ctx context.Context, tenantID int64, inbound *messagedomain.Message) (string, error) {
+	sessionMessages, err := p.messages.ListBySessionThrough(ctx, inbound.ChatSessionID, inbound.ID)
+	if err != nil {
+		return "", err
+	}
+	if p.responder != nil {
+		return p.responder.Reply(ctx, tenantID, sessionMessages)
+	}
+	return buildSessionEcho(sessionMessages), nil
 }
 
 func buildSessionEcho(messages []messagedomain.Message) string {

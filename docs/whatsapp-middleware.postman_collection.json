@@ -1,0 +1,326 @@
+{
+  "info": {
+    "name": "WhatsApp Middleware API",
+    "description": "Set the local values of the collection variables, then send the sign-in request for the role you want to test. Admin and tenant-owner requests use separate bearer tokens. Send requests individually; the admin folder includes a permanent tenant deletion.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "adminUsername", "value": "" },
+    { "key": "adminPassword", "value": "" },
+    { "key": "adminToken", "value": "", "description": "Set automatically by Sign in as platform admin." },
+    { "key": "ownerUsername", "value": "" },
+    { "key": "ownerPassword", "value": "" },
+    { "key": "ownerToken", "value": "", "description": "Set automatically by Sign in as tenant owner." },
+    { "key": "tenantId", "value": "", "description": "Set this to the tenant you want to administer. Create tenant sets it automatically." },
+    { "key": "tenantName", "value": "Example Clinic" },
+    { "key": "wabaId", "value": "100000000000001" },
+    { "key": "phoneNumberId", "value": "100000000000002" },
+    { "key": "displayPhoneNumber", "value": "15550100123" },
+    { "key": "whatsappAccessToken", "value": "" },
+    { "key": "metaVerifyToken", "value": "", "description": "The webhook verify token configured for the middleware." },
+    { "key": "metaAppSecret", "value": "", "description": "The Meta app secret used to sign the sample notification." },
+    { "key": "webhookChallenge", "value": "123456" }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Sign in as platform admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('loginBody', JSON.stringify({",
+                  "    username: pm.variables.get('adminUsername'),",
+                  "    password: pm.variables.get('adminPassword')",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Token issued', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('adminToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{{loginBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v1/tokens"
+          }
+        },
+        {
+          "name": "Sign in as tenant owner",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('loginBody', JSON.stringify({",
+                  "    username: pm.variables.get('ownerUsername'),",
+                  "    password: pm.variables.get('ownerPassword')",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Token issued', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('ownerToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{{loginBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v1/tokens"
+          }
+        },
+        {
+          "name": "Revoke platform admin token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Token revoked', () => pm.response.to.have.status(204));",
+                  "if (pm.response.code === 204) {",
+                  "    pm.collectionVariables.set('adminToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1/tokens/current"
+          }
+        },
+        {
+          "name": "Revoke tenant owner token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Token revoked', () => pm.response.to.have.status(204));",
+                  "if (pm.response.code === 204) {",
+                  "    pm.collectionVariables.set('ownerToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1/tokens/current"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Platform Admin",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "List tenants",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/v1/tenants?page=1&page_size=20&sort=id",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "tenants"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "page_size", "value": "20" },
+                { "key": "sort", "value": "id" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create tenant and owner account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('createTenantBody', JSON.stringify({",
+                  "    name: pm.variables.get('tenantName'),",
+                  "    waba_id: pm.variables.get('wabaId'),",
+                  "    phone_number_id: pm.variables.get('phoneNumberId'),",
+                  "    display_phone_number: pm.variables.get('displayPhoneNumber'),",
+                  "    access_token: pm.variables.get('whatsappAccessToken'),",
+                  "    username: pm.variables.get('ownerUsername'),",
+                  "    password: pm.variables.get('ownerPassword')",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tenant created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('tenantId', String(pm.response.json().tenant.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{{createTenantBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v1/tenants",
+            "description": "Creates the business and its login using the tenant and owner variables. On success, tenantId is set from the response."
+          }
+        },
+        {
+          "name": "Get tenant by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/{{tenantId}}"
+          }
+        },
+        {
+          "name": "Update tenant by ID",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Example Clinic Downtown\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v1/tenants/{{tenantId}}",
+            "description": "Supply only the fields to change. Admins can update the name, WhatsApp IDs, display phone number, and access token."
+          }
+        },
+        {
+          "name": "Delete tenant by ID",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1/tenants/{{tenantId}}",
+            "description": "Permanently deletes the tenant, owner account, tokens, and message history. Check tenantId before sending."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tenant Owner",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Get my tenant",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me"
+          }
+        },
+        {
+          "name": "Rename my tenant",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"My Clinic Downtown\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v1/tenants/me",
+            "description": "Only name can be supplied. The API derives the tenant ID from the owner account."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Meta Webhooks",
+      "item": [
+        {
+          "name": "Verify webhook",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks?hub.mode=subscribe&hub.verify_token={{metaVerifyToken}}&hub.challenge={{webhookChallenge}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "webhooks"],
+              "query": [
+                { "key": "hub.mode", "value": "subscribe" },
+                { "key": "hub.verify_token", "value": "{{metaVerifyToken}}" },
+                { "key": "hub.challenge", "value": "{{webhookChallenge}}" }
+              ]
+            },
+            "description": "Expected response: HTTP 200 and the challenge as plain text."
+          }
+        },
+        {
+          "name": "Send signed webhook notification",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const appSecret = pm.variables.get('metaAppSecret');",
+                  "if (!appSecret) throw new Error('Set metaAppSecret before sending the webhook.');",
+                  "const encoder = new TextEncoder();",
+                  "const key = await crypto.subtle.importKey('raw', encoder.encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);",
+                  "const body = pm.variables.replaceIn(pm.request.body.raw);",
+                  "const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(body));",
+                  "const signature = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');",
+                  "pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: 'sha256=' + signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"object\": \"whatsapp_business_account\",\n  \"entry\": [\n    {\n      \"id\": \"{{wabaId}}\",\n      \"changes\": [\n        {\n          \"field\": \"messages\",\n          \"value\": {\n            \"messaging_product\": \"whatsapp\",\n            \"statuses\": [\n              {\n                \"id\": \"wamid.postman-example\",\n                \"status\": \"delivered\",\n                \"timestamp\": \"1767258000\",\n                \"recipient_id\": \"15550100456\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/v1/webhooks",
+            "description": "The pre-request script signs the notification with metaAppSecret. The sample is a delivery status, so the middleware acknowledges it without sending a reply."
+          }
+        }
+      ]
+    }
+  ]
+}

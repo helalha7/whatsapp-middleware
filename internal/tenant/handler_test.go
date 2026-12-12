@@ -337,16 +337,12 @@ func TestTenantRouteAuthorization(t *testing.T) {
 		identity: token.Identity{Username: record.Username, Role: account.RoleTenantOwner, TenantID: &tenantID},
 	})
 
-	routes := []struct {
-		method     string
-		path       string
-		wantStatus int
-	}{
-		{http.MethodPost, "/v1/tenants", http.StatusForbidden},
-		{http.MethodGet, "/v1/tenants", http.StatusForbidden},
-		{http.MethodGet, "/v1/tenants/4", http.StatusNotFound},
-		{http.MethodPatch, "/v1/tenants/4", http.StatusNotFound},
-		{http.MethodDelete, "/v1/tenants/3", http.StatusForbidden},
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/v1/tenants"},
+		{http.MethodGet, "/v1/tenants"},
+		{http.MethodGet, "/v1/tenants/3"},
+		{http.MethodPatch, "/v1/tenants/3"},
+		{http.MethodDelete, "/v1/tenants/3"},
 	}
 	for _, route := range routes {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
@@ -360,8 +356,27 @@ func TestTenantRouteAuthorization(t *testing.T) {
 			request.Header.Set("Authorization", "Bearer "+plaintext)
 			response = httptest.NewRecorder()
 			mux.ServeHTTP(response, request)
-			if response.Code != route.wantStatus {
-				t.Fatalf("with a tenant-owner token: got %d, want %d", response.Code, route.wantStatus)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("with a tenant-owner token: got %d, want %d", response.Code, http.StatusForbidden)
+			}
+		})
+	}
+}
+
+func TestTenantSelfRoutesRequireTenantOwner(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, nil, stubIdentityStore{})
+	for _, method := range []string{http.MethodGet, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			request := httptest.NewRequest(method, "/v1/tenants/me", nil)
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized {
+				t.Fatalf("without a token: got %d, want %d", response.Code, http.StatusUnauthorized)
+			}
+			response = serveRequest(t, nil, method, "/v1/tenants/me", "")
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("with a platform-admin token: got %d, want %d", response.Code, http.StatusForbidden)
 			}
 		})
 	}
@@ -396,11 +411,11 @@ func TestTenantOwnerCanViewAndRenameOwnTenant(t *testing.T) {
 		},
 	}
 
-	response := serveRequestAs(t, store, owner, http.MethodGet, "/v1/tenants/3", "")
+	response := serveRequestAs(t, store, owner, http.MethodGet, "/v1/tenants/me?id=4", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("owner GET: got %d, want %d", response.Code, http.StatusOK)
 	}
-	response = serveRequestAs(t, store, owner, http.MethodPatch, "/v1/tenants/3", `{"name":"New Name"}`)
+	response = serveRequestAs(t, store, owner, http.MethodPatch, "/v1/tenants/me", `{"name":"New Name"}`)
 	if response.Code != http.StatusOK {
 		t.Fatalf("owner PATCH: got %d, want %d", response.Code, http.StatusOK)
 	}
@@ -416,12 +431,12 @@ func TestTenantOwnerCanViewAndRenameOwnTenant(t *testing.T) {
 func TestTenantOwnerCannotUpdateWhatsAppSettings(t *testing.T) {
 	tenantID := 3
 	owner := token.Identity{Username: "test-owner", Role: account.RoleTenantOwner, TenantID: &tenantID}
-	for _, field := range []string{"waba_id", "phone_number_id", "display_phone_number", "access_token", "ACCESS_TOKEN"} {
+	for _, field := range []string{"tenant_id", "waba_id", "phone_number_id", "display_phone_number", "access_token"} {
 		t.Run(field, func(t *testing.T) {
 			body := `{"name":"New Name","` + field + `":null}`
-			response := serveRequestAs(t, nil, owner, http.MethodPatch, "/v1/tenants/3", body)
-			if response.Code != http.StatusForbidden {
-				t.Fatalf("got %d, want %d", response.Code, http.StatusForbidden)
+			response := serveRequestAs(t, nil, owner, http.MethodPatch, "/v1/tenants/me", body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("got %d, want %d", response.Code, http.StatusBadRequest)
 			}
 		})
 	}

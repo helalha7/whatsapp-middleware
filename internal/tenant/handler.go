@@ -2,7 +2,6 @@ package tenant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,14 +27,6 @@ type handler struct {
 	tenantsStore store
 }
 
-type tenantInput struct {
-	Name               *string `json:"name"`
-	WABAID             *string `json:"waba_id"`
-	PhoneNumberID      *string `json:"phone_number_id"`
-	DisplayPhoneNumber *string `json:"display_phone_number"`
-	AccessToken        *string `json:"access_token"`
-}
-
 func RegisterRoutes(
 	mux *http.ServeMux,
 	tenantsStore store,
@@ -45,15 +36,18 @@ func RegisterRoutes(
 		tenantsStore: tenantsStore,
 	}
 
-	requireAdmin := func(next http.HandlerFunc) http.Handler {
-		return token.Authenticate(tokens, token.RequireRole(account.RolePlatformAdmin, next))
+	requireRole := func(role account.Role, next http.HandlerFunc) http.Handler {
+		return token.Authenticate(tokens, token.RequireRole(role, next))
 	}
 
-	mux.Handle("POST /v1/tenants", requireAdmin(h.Create))
-	mux.Handle("GET /v1/tenants", requireAdmin(h.GetAll))
-	mux.Handle("GET /v1/tenants/{id}", token.Authenticate(tokens, http.HandlerFunc(h.Get)))
-	mux.Handle("PATCH /v1/tenants/{id}", token.Authenticate(tokens, http.HandlerFunc(h.Update)))
-	mux.Handle("DELETE /v1/tenants/{id}", requireAdmin(h.Delete))
+	mux.Handle("POST /v1/tenants", requireRole(account.RolePlatformAdmin, h.Create))
+	mux.Handle("GET /v1/tenants", requireRole(account.RolePlatformAdmin, h.GetAll))
+	mux.Handle("GET /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Get))
+	mux.Handle("PATCH /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Update))
+	mux.Handle("DELETE /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Delete))
+
+	mux.Handle("GET /v1/tenants/me", requireRole(account.RoleTenantOwner, h.GetMe))
+	mux.Handle("PATCH /v1/tenants/me", requireRole(account.RoleTenantOwner, h.UpdateMe))
 }
 
 func (h *handler) Create(
@@ -171,10 +165,6 @@ func (h *handler) Get(
 		httpx.ResourceNotFoundResponse(w, r)
 		return
 	}
-	if _, ok := authorizeTenant(w, r, id); !ok {
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
@@ -205,13 +195,9 @@ func (h *handler) Update(
 		httpx.ResourceNotFoundResponse(w, r)
 		return
 	}
-	role, ok := authorizeTenant(w, r, id)
-	if !ok {
-		return
-	}
-
-	input, ok := readTenantUpdate(w, r, role)
-	if !ok {
+	var input tenantInput
+	if err := httpx.ReadJSON(w, r, &input); err != nil {
+		httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
 	if input == (tenantInput{}) {
@@ -264,83 +250,72 @@ func (h *handler) Delete(
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func authorizeTenant(w http.ResponseWriter, r *http.Request, id int) (account.Role, bool) {
-	identity, ok := token.IdentityFromContext(r.Context())
-	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		httpx.ErrorResponse(w, r, http.StatusUnauthorized, "a valid bearer token is required")
-		return "", false
+func (h *handler) GetMe(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	identity, _ := token.IdentityFromContext(r.Context())
+	if identity.TenantID == nil {
+		httpx.ResourceNotFoundResponse(w, r)
+		return
 	}
 
-	switch identity.Role {
-	case account.RolePlatformAdmin:
-		return identity.Role, true
-	case account.RoleTenantOwner:
-		if identity.TenantID != nil && *identity.TenantID == id {
-			return identity.Role, true
-		}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	tenant, err := h.tenantsStore.Get(ctx, *identity.TenantID)
+	if err != nil {
+		writeStoreError(w, r, err)
+		return
 	}
 
-	httpx.ResourceNotFoundResponse(w, r)
-	return "", false
+	if err := httpx.WriteJSON(w, http.StatusOK, httpx.Envelope{"tenant": tenant}, nil); err != nil {
+		httpx.ServerErrorResponse(w, r, err)
+	}
 }
 
-func readTenantUpdate(w http.ResponseWriter, r *http.Request, role account.Role) (tenantInput, bool) {
-	if role == account.RolePlatformAdmin {
-		var input tenantInput
-		if err := httpx.ReadJSON(w, r, &input); err != nil {
-			httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
-			return tenantInput{}, false
-		}
-		return input, true
+func (h *handler) UpdateMe(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	identity, _ := token.IdentityFromContext(r.Context())
+	if identity.TenantID == nil {
+		httpx.ResourceNotFoundResponse(w, r)
+		return
 	}
 
-	// Recognize admin-only fields so their presence is forbidden even when they are null.
 	var input struct {
-		Name               *string         `json:"name"`
-		WABAID             json.RawMessage `json:"waba_id"`
-		PhoneNumberID      json.RawMessage `json:"phone_number_id"`
-		DisplayPhoneNumber json.RawMessage `json:"display_phone_number"`
-		AccessToken        json.RawMessage `json:"access_token"`
+		Name *string `json:"name"`
 	}
 	if err := httpx.ReadJSON(w, r, &input); err != nil {
 		httpx.ErrorResponse(w, r, http.StatusBadRequest, err.Error())
-		return tenantInput{}, false
+		return
 	}
-	if input.WABAID != nil || input.PhoneNumberID != nil || input.DisplayPhoneNumber != nil || input.AccessToken != nil {
-		httpx.ErrorResponse(w, r, http.StatusForbidden, "tenant owners can only update the tenant name")
-		return tenantInput{}, false
+	if input.Name == nil {
+		httpx.ValidationFailedResponse(w, r, map[string]string{"name": "must be provided"})
+		return
 	}
-	return tenantInput{Name: input.Name}, true
-}
 
-func (input tenantInput) applyTo(tenant *Tenant) {
-	if input.Name != nil {
-		tenant.Name = *input.Name
-	}
-	if input.WABAID != nil {
-		tenant.WABAID = *input.WABAID
-	}
-	if input.PhoneNumberID != nil {
-		tenant.PhoneNumberID = *input.PhoneNumberID
-	}
-	if input.DisplayPhoneNumber != nil {
-		tenant.DisplayPhoneNumber = *input.DisplayPhoneNumber
-	}
-	if input.AccessToken != nil {
-		tenant.AccessToken = *input.AccessToken
-	}
-}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 
-func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, data.ErrRecordNotFound):
-		httpx.ResourceNotFoundResponse(w, r)
-	case errors.Is(err, data.ErrDuplicateRecord):
-		httpx.DuplicateRecordResponse(w, r)
-	case errors.Is(err, data.ErrEditConflict):
-		httpx.ErrorResponse(w, r, http.StatusConflict, "the tenant changed before the update could be saved")
-	default:
+	tenant, err := h.tenantsStore.Get(ctx, *identity.TenantID)
+	if err != nil {
+		writeStoreError(w, r, err)
+		return
+	}
+
+	tenant.Name = *input.Name
+	if validationErrors := tenant.validate(false); validationErrors != nil {
+		httpx.ValidationFailedResponse(w, r, validationErrors)
+		return
+	}
+	if err := h.tenantsStore.Update(ctx, tenant); err != nil {
+		writeStoreError(w, r, err)
+		return
+	}
+
+	if err := httpx.WriteJSON(w, http.StatusOK, httpx.Envelope{"tenant": tenant}, nil); err != nil {
 		httpx.ServerErrorResponse(w, r, err)
 	}
 }

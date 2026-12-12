@@ -10,7 +10,7 @@ tags:
   - name: Tokens
     description: Sign in as a platform admin or tenant owner, and revoke bearer tokens.
   - name: Tenants
-    description: Platform admins can manage all tenants. Tenant owners can read and rename their own tenant.
+    description: Platform admins manage tenants by ID. Tenant owners read and rename their own tenant through `/v1/tenants/me`.
   - name: Webhooks
     description: Meta verifies and delivers WhatsApp notifications through these endpoints.
 security:
@@ -205,6 +205,63 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/tenants/me:
+    get:
+      tags: [Tenants]
+      operationId: getMyTenant
+      summary: Get the signed-in owner's tenant
+      description: Requires a tenant owner bearer token. The tenant ID comes from the account linked to the token.
+      responses:
+        '200':
+          $ref: '#/components/responses/TenantFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Tenants]
+      operationId: updateMyTenant
+      summary: Rename the signed-in owner's tenant
+      description: Requires a tenant owner bearer token. Only `name` is accepted in the request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 150}
+            example:
+              name: Example Clinic Downtown
+      responses:
+        '200':
+          $ref: '#/components/responses/TenantFound'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '409':
+          description: The tenant changed before the update could be saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: the tenant changed before the update could be saved
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/tenants/{id}:
     parameters:
       - name: id
@@ -217,12 +274,14 @@ paths:
       tags: [Tenants]
       operationId: getTenant
       summary: Get a tenant
-      description: Platform admins can view any tenant. Tenant owners can view only their own tenant.
+      description: Requires a platform admin bearer token.
       responses:
         '200':
           $ref: '#/components/responses/TenantFound'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TenantNotFound'
         '500':
@@ -232,8 +291,8 @@ paths:
       operationId: updateTenant
       summary: Update a tenant's WhatsApp business settings
       description: |
-        Platform admins can update any tenant. Tenant owners can update only
-        `name` on their own tenant. Omitted fields keep their current values.
+        Requires a platform admin bearer token. Omitted fields keep their
+        current values.
       requestBody:
         required: true
         content:
@@ -250,13 +309,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: A tenant owner supplied a field other than `name` that only platform admins can update.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: tenant owners can only update the tenant name
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TenantNotFound'
         '409':
@@ -427,7 +480,7 @@ components:
           example:
             error: a valid bearer token is required
     Forbidden:
-      description: The account is authenticated but does not have the platform_admin role.
+      description: The account is authenticated but does not have the role required for this operation.
       content:
         application/json:
           schema:
@@ -435,7 +488,7 @@ components:
           example:
             error: insufficient permissions
     TenantNotFound:
-      description: The tenant ID is invalid, the tenant does not exist, or a tenant owner requested a different tenant.
+      description: The tenant ID is invalid or the tenant does not exist.
       content:
         application/json:
           schema:

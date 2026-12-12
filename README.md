@@ -4,7 +4,8 @@ A Go service that receives WhatsApp Cloud API webhooks, normalizes inbound messa
 
 The current MVP behavior echoes inbound text messages back to the sender. The planned business information, service inquiry, and WhatsApp location replies are described below.
 
-See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and example requests.
+See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and
+example requests, or import the [Postman collection](docs/whatsapp-middleware.postman_collection.json).
 
 ## Message Flow
 
@@ -268,13 +269,15 @@ a password of at least 8 characters and at most 72 bytes.
 | --- | --- | --- |
 | `POST /v1/tenants` | Platform admin | Create a tenant and its owner account. |
 | `GET /v1/tenants` | Platform admin | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
-| `GET /v1/tenants/{id}` | Platform admin or that tenant's owner | Get one tenant. |
-| `PATCH /v1/tenants/{id}` | Platform admin or that tenant's owner | Owners can update only `name`. Admins can also update WhatsApp IDs, the display phone number, and the access token. |
+| `GET /v1/tenants/{id}` | Platform admin | Get one tenant by ID. |
+| `PATCH /v1/tenants/{id}` | Platform admin | Update `name`, WhatsApp IDs, the display phone number, or the access token. |
 | `DELETE /v1/tenants/{id}` | Platform admin | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
+| `GET /v1/tenants/me` | Tenant owner | Get the tenant linked to the signed-in account. |
+| `PATCH /v1/tenants/me` | Tenant owner | Update that tenant's `name`. The request body accepts only `name`. |
 
-Missing, invalid, expired, or revoked tokens receive `401`. Tenant owners get
-`404` if they try to read or update another tenant, and `403` if they try to
-use an admin-only route or supply an admin-only update field.
+Missing, invalid, expired, or revoked tokens receive `401`. An authenticated
+account with the wrong role receives `403`. The `/me` routes get the tenant ID
+from the account, and `PATCH /v1/tenants/me` rejects extra fields with `400`.
 
 ## Account Tokens
 

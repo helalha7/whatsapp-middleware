@@ -2,7 +2,9 @@ openapi: 3.1.0
 info:
   title: WhatsApp Middleware API
   version: 1.0.0
-  description: Account tokens, tenant administration, and the Meta WhatsApp webhook.
+  description: |
+    Account tokens, tenant administration, business profiles, and the Meta WhatsApp webhook.
+    The webhook accepts incoming messages for asynchronous replies, with Gemini customer service when configured.
 servers:
   - url: http://localhost:8080
     description: Local development
@@ -455,9 +457,19 @@ paths:
       operationId: receiveWebhook
       summary: Receive a signed WhatsApp notification
       description: |
-        The request body is limited to 1 MiB. Duplicate deliveries and unsupported
-        changes are acknowledged. Acknowledgement does not indicate that a reply
-        has been sent.
+        The request body is limited to 1 MiB. New text messages are queued for
+        asynchronous processing. Messages from the same WhatsApp customer are
+        processed in queue order within one service instance.
+
+        The WhatsApp Business Account ID (`entry[].id`) determines the tenant.
+        When `GEMINI_API_KEY` is configured, Gemini uses the active chat
+        session's customer messages and assistant replies, along with that
+        tenant's saved business profile. A new session begins after the
+        configured inactivity timeout. Without Gemini, replies echo the
+        active session's incoming text.
+
+        Duplicate deliveries and unsupported changes are acknowledged.
+        Any reply is sent separately through WhatsApp.
       security:
         - metaSignature: []
       requestBody:
@@ -483,10 +495,10 @@ paths:
                             timestamp: '1767258000'
                             type: text
                             text:
-                              body: Hello!
+                              body: Do you take walk-ins?
       responses:
         '200':
-          description: Notification acknowledged. No response body.
+          description: Notification acknowledged. No response body. This does not indicate that a reply has been sent.
         '400':
           description: The body could not be read, is too large, or is an invalid webhook notification.
           content:
@@ -501,6 +513,7 @@ paths:
               example: "invalid signature\n"
         '500':
           $ref: '#/components/responses/InternalError'
+          description: The server could not accept the notification, for example because the queue stayed full. Meta can retry.
 components:
   securitySchemes:
     bearerAuth:

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/helalha7/whatsapp-middleware/internal/account"
+	"github.com/helalha7/whatsapp-middleware/internal/business"
 	"github.com/helalha7/whatsapp-middleware/internal/chatsession"
 	"github.com/helalha7/whatsapp-middleware/internal/conversation"
 	"github.com/helalha7/whatsapp-middleware/internal/idempotency"
@@ -16,6 +17,7 @@ type stores struct {
 	accounts        *account.Store
 	tokens          *token.Store
 	tenants         *tenant.Store
+	businesses      *business.Store
 	conversations   *conversation.Store
 	chatSessions    *chatsession.Store
 	messages        *message.Store
@@ -27,6 +29,7 @@ func newStores(db *sql.DB) *stores {
 		accounts:        &account.Store{DB: db},
 		tokens:          &token.Store{DB: db},
 		tenants:         &tenant.Store{DB: db},
+		businesses:      &business.Store{DB: db},
 		conversations:   &conversation.Store{DB: db},
 		chatSessions:    &chatsession.Store{DB: db},
 		messages:        &message.Store{DB: db},

@@ -4,7 +4,7 @@
 
 This service receives WhatsApp Cloud API webhooks and routes normalized inbound messages through an in-memory queue and worker pool. The current messaging workflow echoes text; AI response generation will be introduced behind the messaging layer later.
 
-The next planned workflow adds tenant business profiles, weekly business and service hours, service catalogs, and native WhatsApp location replies. The schema and behavior documented in `README.md` are the source of truth for that work; do not describe planned functionality as already implemented.
+Tenant owners can configure a business profile after signing in. The next planned workflow adds weekly business and service hours, service catalogs, and native WhatsApp location replies. The schema and behavior documented in `README.md` are the source of truth for that work; do not describe planned functionality as already implemented.
 
 Read `README.md` for setup and system behavior. Read `TECHNICAL_ROADMAP.md` before making architectural or reliability changes.
 
@@ -53,7 +53,7 @@ goose -dir migrations validate
 
 - Implement the README schema with `business_information`, `business_hours`, `services`, and `service_hours`; keep foreign-key column types and signedness identical to the referenced keys.
 - `business_information.tenant_id` is both its primary key and a foreign key to `tenants.id`, enforcing one business profile per tenant.
-- Create the business profile in the same transaction as tenant registration, initialize its name from the tenant name, and backfill profiles for existing tenants when introducing the schema.
+- Tenant owners create their own business profile after signing in. The business name is independent of the tenant name. Do not provision profiles with inferred names during registration or migration.
 - `business_hours` belongs to a business profile. `services` belongs to a tenant. `service_hours` belongs to a service.
 - Scope every service and service-hours read or mutation by `tenant_id`, including lookups that begin with a service ID. Do not allow cross-tenant access.
 - Use `0` for Sunday through `6` for Saturday, matching Go's `time.Weekday`. Reject invalid days and intervals where `opens_at >= closes_at`.

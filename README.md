@@ -2,7 +2,7 @@
 
 A Go service that receives WhatsApp Cloud API webhooks, normalizes inbound messages, prevents duplicate webhook handoff, and processes messages asynchronously through a worker pool.
 
-The current MVP behavior echoes inbound text messages back to the sender. The planned business information, service inquiry, and WhatsApp location replies are described below.
+The current messaging workflow echoes inbound text messages back to the sender. Tenant owners can manage their business profile; business information, service, and location replies are planned.
 
 See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and
 example requests, or import the [Postman collection](docs/whatsapp-middleware.postman_collection.json).
@@ -34,39 +34,66 @@ Messaging processor
 
 ## Package Responsibilities
 
-| Package | Responsibility |
-| --- | --- |
-| `cmd` | Configuration, dependency wiring, server and worker lifecycle |
-| `internal/listener` | Meta verification, signature validation, payload parsing and normalization |
-| `internal/event` | Normalized inbound event types |
-| `internal/data` | Shared persistence errors, MySQL inspection and list pagination primitives |
-| `internal/account` | Account persistence, username validation, and password hashing |
-| `internal/token` | Issue, look up, and revoke bearer tokens |
-| `internal/idempotency` | Deduplicates inbound webhook handoff; it does not track processing completion |
-| `internal/conversation` | Persists tenant-scoped customer conversations |
-| `internal/chatsession` | Starts or continues inactivity-based chatbot sessions |
-| `internal/message` | Persists inbound and outbound messages and updates conversation activity |
-| `internal/queue` | Generic buffered in-memory queue |
-| `internal/worker` | Generic concurrent worker pool |
-| `internal/messaging` | Coordinates inbound message processing and responses |
-| `internal/sender` | Sends messages through the WhatsApp Cloud API |
-| `internal/tenant` | Tenant model, persistence and HTTP endpoints |
-| `internal/httpx` | Shared HTTP, JSON and query-parameter helpers |
+| Package                 | Responsibility                                                                |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `cmd`                   | Configuration, dependency wiring, server and worker lifecycle                 |
+| `internal/listener`     | Meta verification, signature validation, payload parsing and normalization    |
+| `internal/event`        | Normalized inbound event types                                                |
+| `internal/data`         | Shared persistence errors, MySQL inspection and list pagination primitives    |
+| `internal/account`      | Account persistence, username validation, and password hashing                |
+| `internal/token`        | Issue, look up, and revoke bearer tokens                                      |
+| `internal/idempotency`  | Deduplicates inbound webhook handoff; it does not track processing completion |
+| `internal/conversation` | Persists tenant-scoped customer conversations                                 |
+| `internal/chatsession`  | Starts or continues inactivity-based chatbot sessions                         |
+| `internal/message`      | Persists inbound and outbound messages and updates conversation activity      |
+| `internal/queue`        | Generic buffered in-memory queue                                              |
+| `internal/worker`       | Generic concurrent worker pool                                                |
+| `internal/messaging`    | Coordinates inbound message processing and responses                          |
+| `internal/sender`       | Sends messages through the WhatsApp Cloud API                                 |
+| `internal/tenant`       | Tenant model, persistence and HTTP endpoints                                  |
+| `internal/business`     | Tenant-owned business profile validation, persistence and HTTP endpoints      |
+| `internal/httpx`        | Shared HTTP, JSON and query-parameter helpers                                 |
 
-## Planned Business Information and Service Replies
+## Business Information and Planned Service Replies
 
-### Tenant business data
+### Business profile API
 
-The middleware stores one business information record per WhatsApp tenant and supports multiple services per tenant. The messaging workflow uses the tenant resolved from the inbound webhook to load the profile, opening hours, and active services.
+Apply the [business information migration](migrations/20261212155815_create_business_information_table.sql)
+before using these endpoints.
 
-| Workflow tool | Data returned |
-| --- | --- |
+A tenant owner creates their profile after signing in. The business name is
+independent of the tenant name: for example, a tenant named `Helal Hammoud`
+can create a business profile named `Nar Barber`.
+
+| Endpoint                      | Behavior                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /v1/tenants/me/business` | Read the signed-in owner's profile. Returns `404` until a profile is created.      |
+| `PUT /v1/tenants/me/business` | Create or replace the profile. Returns `201` on creation and `200` on replacement. |
+
+Both endpoints require a tenant-owner bearer token. A `PUT` requires `name`.
+Omitted optional fields are cleared, and an omitted `timezone` defaults to
+`Asia/Jerusalem`. Send latitude and longitude together or omit both to clear
+the pin.
+
+```bash
+curl --request PUT http://localhost:8080/v1/tenants/me/business \
+  --header 'Authorization: Bearer YOUR_TENANT_OWNER_TOKEN' \
+  --json '{"name":"Nar Barber","timezone":"Asia/Jerusalem"}'
+```
+
+### Planned workflow tools
+
+The messaging workflow will use the tenant resolved from the inbound webhook
+to load the profile, opening hours, and active services.
+
+| Workflow tool              | Data returned                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `get_business_information` | Business name, description, street address, timezone, weekly opening hours, walk-in policy, and optional map coordinates |
-| `get_services` | Active services with their ID, name, optional description, duration in minutes, price in ILS, and effective weekly hours |
+| `get_services`             | Active services with their ID, name, optional description, duration in minutes, price in ILS, and effective weekly hours |
 
 ### Business database schema
 
-Create these tables in the middleware MySQL database alongside `tenants`. The examples assume `tenants.id` is a signed `BIGINT`. Match the actual type and signedness in the migration.
+The `business_information` migration uses the same signed `BIGINT` as `tenants.id`.
 
 ```sql
 CREATE TABLE business_information (
@@ -79,7 +106,7 @@ CREATE TABLE business_information (
     latitude DECIMAL(8,6) NULL,
     longitude DECIMAL(9,6) NULL,
 
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     CHECK (
         (latitude IS NULL AND longitude IS NULL)
         OR (
@@ -89,7 +116,14 @@ CREATE TABLE business_information (
         )
     )
 );
+```
 
+`business_information.tenant_id` is both the primary key and a foreign key, so
+each tenant can have at most one profile. Deleting a tenant deletes its profile.
+
+The following tables are planned:
+
+```sql
 CREATE TABLE business_hours (
     tenant_id BIGINT NOT NULL,
     day_of_week TINYINT UNSIGNED NOT NULL,
@@ -129,7 +163,7 @@ CREATE TABLE service_hours (
 );
 ```
 
-`business_information.tenant_id` is both the primary key and a foreign key, so each tenant can have at most one profile. Create the profile in the same transaction as tenant registration, using the registered name, and backfill a profile for existing tenants. The address can be filled in later. Each service has its own ID and shares its tenant's `tenant_id` with that tenant's other services.
+Each service has its own ID and shares its tenant's `tenant_id` with that tenant's other services.
 
 Use `0` for Sunday through `6` for Saturday in both hours tables, matching Go's `time.Weekday`. Store local times in the business profile's timezone. Multiple rows for one day represent separate opening intervals.
 
@@ -143,13 +177,13 @@ Store prices directly in shekels. For example, a haircut that costs ₪60.00 has
 - The effective hours are the overlap between the service's schedule and the business's hours. For example, if the shop opens Friday from 09:00 to 14:00 and beard trims run Friday from 10:00 to 12:00, beard trims are available from 10:00 to 12:00.
 - Scope service hours reads and updates through `services.tenant_id`. For appointment booking, the full service duration must fit within an effective opening interval.
 
-### Configuring the business location
+### Planned business location form
 
 The business settings form has a street address and an optional `map_pin` field. The owner can paste a `latitude, longitude` pair or click **Use my current location** while at the shop entrance. The browser requests permission and fills the same field using `navigator.geolocation.getCurrentPosition()`. The owner reviews the value and submits the form explicitly. Manual entry is available when location permission is denied or setup happens remotely.
 
 On save, the middleware validates that both coordinates are present and finite when a pin is provided. Latitude must be between −90 and 90, and longitude between −180 and 180. Store them separately in `business_information.latitude DECIMAL(8,6)` and `business_information.longitude DECIMAL(9,6)`. Clearing the pin sets both columns to `NULL`. The street address remains a separate field and provides the text fallback.
 
-### Replying through WhatsApp
+### Planned WhatsApp replies
 
 - For a service inquiry, the application workflow uses `get_services` to fetch the tenant's active service catalog and sends a text reply. For questions about when a service is offered, use its effective weekly hours.
 - For general business questions such as opening hours, the workflow uses `get_business_information` and sends a text reply.
@@ -179,11 +213,11 @@ cp .env.example .env
 
 Configure these values:
 
-| Variable | Description |
-| --- | --- |
-| `verify_token` | Token chosen for Meta webhook verification |
-| `app_secret` | Meta application secret used to verify webhook signatures |
-| `db_dsn` | MySQL DSN used by the service |
+| Variable                  | Description                                                    |
+| ------------------------- | -------------------------------------------------------------- |
+| `verify_token`            | Token chosen for Meta webhook verification                     |
+| `app_secret`              | Meta application secret used to verify webhook signatures      |
+| `db_dsn`                  | MySQL DSN used by the service                                  |
 | `ai_session_idle_timeout` | Inactivity before a new chat session starts; defaults to `10m` |
 
 Do not commit `.env` or real access tokens.
@@ -265,15 +299,15 @@ The `waba_id` must match `entry[].id` in incoming Meta webhook payloads.
 Use a unique, case-insensitive username of 5–64 printable ASCII characters and
 a password of at least 8 characters and at most 72 bytes.
 
-| Endpoint | Access | Behavior |
-| --- | --- | --- |
-| `POST /v1/tenants` | Platform admin | Create a tenant and its owner account. |
-| `GET /v1/tenants` | Platform admin | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
-| `GET /v1/tenants/{id}` | Platform admin | Get one tenant by ID. |
-| `PATCH /v1/tenants/{id}` | Platform admin | Update `name`, WhatsApp IDs, the display phone number, or the access token. |
-| `DELETE /v1/tenants/{id}` | Platform admin | Return `204` after deleting the tenant, its account, conversations, chat sessions, messages, and inbound receipts. |
-| `GET /v1/tenants/me` | Tenant owner | Get the tenant linked to the signed-in account. |
-| `PATCH /v1/tenants/me` | Tenant owner | Update that tenant's `name`. The request body accepts only `name`. |
+| Endpoint                  | Access         | Behavior                                                                                                                                                                                 |
+| ------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/tenants`        | Platform admin | Create a tenant and its owner account.                                                                                                                                                   |
+| `GET /v1/tenants`         | Platform admin | List tenants and pagination metadata. Use `page` (default `1`), `page_size` (default `20`, max `100`), and `sort` (`id`, `created_at`, or `name`; prefix with `-` for descending order). |
+| `GET /v1/tenants/{id}`    | Platform admin | Get one tenant by ID.                                                                                                                                                                    |
+| `PATCH /v1/tenants/{id}`  | Platform admin | Update `name`, WhatsApp IDs, the display phone number, or the access token.                                                                                                              |
+| `DELETE /v1/tenants/{id}` | Platform admin | Return `204` after deleting the tenant, its account, business profile, conversations, chat sessions, messages, and inbound receipts.                                                     |
+| `GET /v1/tenants/me`      | Tenant owner   | Get the tenant linked to the signed-in account.                                                                                                                                          |
+| `PATCH /v1/tenants/me`    | Tenant owner   | Update that tenant's `name`. The request body accepts only `name`.                                                                                                                       |
 
 Missing, invalid, expired, or revoked tokens receive `401`. An authenticated
 account with the wrong role receives `403`. The `/me` routes get the tenant ID

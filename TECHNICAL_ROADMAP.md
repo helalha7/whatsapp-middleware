@@ -31,6 +31,9 @@ The current architecture is suitable for development and an MVP. This document t
 
 ## Priority 3: Messaging Workflow
 
+Tenant owners can create and edit their business profile. Weekly hours, service
+catalogs, and using that data for WhatsApp replies are still planned.
+
 - Decide how interactive button and list replies should be processed.
 - Do not report ignored message types as successfully processed.
 - Add support for required media types such as images, audio, documents, and video.

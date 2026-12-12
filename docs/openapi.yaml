@@ -11,6 +11,8 @@ tags:
     description: Sign in as a platform admin or tenant owner, and revoke bearer tokens.
   - name: Tenants
     description: Platform admins manage tenants by ID. Tenant owners read and rename their own tenant through `/v1/tenants/me`.
+  - name: Business Profiles
+    description: Tenant owners manage the business information linked to their account.
   - name: Webhooks
     description: Meta verifies and delivers WhatsApp notifications through these endpoints.
 security:
@@ -262,6 +264,66 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/tenants/me/business:
+    get:
+      tags: [Business Profiles]
+      operationId: getMyBusinessProfile
+      summary: Get the signed-in owner's business profile
+      description: Requires a tenant owner bearer token. A tenant has no business profile until its owner saves one.
+      responses:
+        '200':
+          $ref: '#/components/responses/BusinessProfileFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BusinessProfileNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Business Profiles]
+      operationId: saveMyBusinessProfile
+      summary: Create or replace the signed-in owner's business profile
+      description: |
+        Requires a tenant owner bearer token. The name is the business name,
+        independent of the tenant name. Omitted optional fields are cleared.
+        Omitting the timezone sets it to `Asia/Jerusalem`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BusinessProfile'
+            example:
+              name: Example Barbershop
+              timezone: Asia/Jerusalem
+              walk_in_policy: Walk-ins welcome when a barber is available.
+      responses:
+        '200':
+          $ref: '#/components/responses/BusinessProfileFound'
+        '201':
+          description: Business profile created.
+          headers:
+            Location:
+              schema: {type: string}
+              example: /v1/tenants/me/business
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessProfileResponse'
+        '400':
+          $ref: '#/components/responses/InvalidJSON'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/tenants/{id}:
     parameters:
       - name: id
@@ -344,8 +406,8 @@ paths:
       summary: Delete a tenant
       description: |
         Requires a platform admin bearer token. Also deletes the linked owner
-        account and its tokens, plus the tenant's conversations, chat sessions,
-        messages, and inbound webhook receipts.
+        account and its tokens, plus the business profile, conversations, chat
+        sessions, messages, and inbound webhook receipts.
       responses:
         '204':
           description: Tenant deleted. No response body.
@@ -454,6 +516,20 @@ components:
     BearerChallenge:
       schema: {type: string, const: Bearer}
   responses:
+    BusinessProfileFound:
+      description: Business profile details.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BusinessProfileResponse'
+    BusinessProfileNotFound:
+      description: The signed-in owner's tenant has no business profile.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: couldn't find the requested resource
     TenantFound:
       description: Tenant details.
       content:
@@ -508,6 +584,47 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    BusinessProfile:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        description:
+          type: [string, 'null']
+          description: At most 65535 bytes.
+        address: {type: [string, 'null'], maxLength: 255}
+        timezone:
+          type: string
+          maxLength: 64
+          default: Asia/Jerusalem
+          description: IANA timezone name.
+        walk_in_policy: {type: [string, 'null'], maxLength: 500}
+        latitude:
+          type: [number, 'null']
+          minimum: -90
+          maximum: 90
+          description: Required with longitude when setting a map pin.
+        longitude:
+          type: [number, 'null']
+          minimum: -180
+          maximum: 180
+          description: Required with latitude when setting a map pin.
+    BusinessProfileResponse:
+      type: object
+      required: [business]
+      properties:
+        business:
+          $ref: '#/components/schemas/BusinessProfile'
+      examples:
+        - business:
+            name: Example Barbershop
+            description: null
+            address: null
+            timezone: Asia/Jerusalem
+            walk_in_policy: Walk-ins welcome when a barber is available.
+            latitude: null
+            longitude: null
     CreateTenant:
       type: object
       additionalProperties: false

@@ -265,6 +265,28 @@
             "url": "{{baseUrl}}/v1/tenants/me",
             "description": "Only name can be supplied. The API derives the tenant ID from the owner account."
           }
+        },
+        {
+          "name": "Get my business profile",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/business",
+            "description": "Returns 404 until the signed-in owner creates a business profile."
+          }
+        },
+        {
+          "name": "Save my business profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Example Barbershop\",\n  \"timezone\": \"Asia/Jerusalem\",\n  \"walk_in_policy\": \"Walk-ins welcome when a barber is available.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/v1/tenants/me/business",
+            "description": "Creates or replaces the whole profile. Name is the business name. Omitted optional fields are cleared."
+          }
         }
       ]
     },

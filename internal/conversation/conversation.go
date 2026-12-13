@@ -10,3 +10,8 @@ type Conversation struct {
 	LastMessageAt *time.Time `json:"last_message_at"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
+
+type Summary struct {
+	Conversation
+	LastMessagePreview *string `json:"last_message_preview"`
+}

@@ -44,9 +44,9 @@ Messaging processor
 | `internal/account`      | Account persistence, username validation, and password hashing                |
 | `internal/token`        | Issue, look up, and revoke bearer tokens                                      |
 | `internal/idempotency`  | Deduplicates inbound webhook handoff; it does not track processing completion |
-| `internal/conversation` | Persists tenant-scoped customer conversations                                 |
+| `internal/conversation` | Persists customer conversations and serves the tenant inbox                   |
 | `internal/chatsession`  | Starts or continues inactivity-based chatbot sessions                         |
-| `internal/message`      | Persists inbound and outbound messages and updates conversation activity      |
+| `internal/message`      | Persists messages, updates conversation activity, and serves transcripts       |
 | `internal/queue`        | Generic buffered in-memory queues and routing by key                         |
 | `internal/worker`       | Generic concurrent worker pool                                                |
 | `internal/messaging`    | Coordinates inbound message processing and responses                          |
@@ -351,6 +351,23 @@ hours, and the database stores only their hashes. To revoke a token:
 curl --request DELETE http://localhost:8080/v1/tokens/current \
   --header 'Authorization: Bearer YOUR_TOKEN'
 ```
+
+## Tenant Inbox
+
+Use a tenant-owner bearer token to read the conversations and messages that
+belong to the signed-in tenant.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /v1/tenants/me/conversations` | List conversation summaries by most recent activity, including customer details and up to 160 characters from the latest message. |
+| `GET /v1/tenants/me/conversations/{conversationId}` | Read a conversation's customer details and timestamps. |
+| `GET /v1/tenants/me/conversations/{conversationId}/messages` | Read the latest messages across all chat sessions in the conversation, oldest to newest within the page. |
+
+Both list endpoints accept `limit` (default `20`, maximum `100`) and `cursor`.
+Pass the returned `next_cursor` as `cursor` on the next request. A `null`
+cursor means there are no more results. Prepend older message pages to the
+transcript. A conversation outside the signed-in tenant returns `404`; an
+empty conversation returns `200` with an empty message list.
 
 ## Chat Sessions
 

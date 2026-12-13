@@ -50,6 +50,7 @@ func (s *Store) ListByConversation(
 	ctx context.Context,
 	tenantID int64,
 	conversationID int64,
+	before *data.Cursor,
 	limit int,
 ) ([]Message, error) {
 	query := `
@@ -59,12 +60,19 @@ func (s *Store) ListByConversation(
 			FROM messages AS m
 			INNER JOIN conversations AS c ON c.id = m.conversation_id
 			WHERE c.tenant_id = ? AND c.id = ?
+	`
+	args := []any{tenantID, conversationID}
+	if before != nil {
+		query += `AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?))`
+		args = append(args, before.Timestamp, before.Timestamp, before.ID)
+	}
+	query += `
 			ORDER BY m.created_at DESC, m.id DESC
 			LIMIT ?
 		) AS recent_messages
 		ORDER BY created_at, id
 	`
-	rows, err := s.DB.QueryContext(ctx, query, tenantID, conversationID, limit)
+	rows, err := s.DB.QueryContext(ctx, query, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}

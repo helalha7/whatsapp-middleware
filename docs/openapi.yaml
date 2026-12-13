@@ -3,7 +3,7 @@ info:
   title: WhatsApp Middleware API
   version: 1.0.0
   description: |
-    Account tokens, tenant administration, business profiles, and the Meta WhatsApp webhook.
+    Account tokens, tenant administration, business profiles, tenant inboxes, and the Meta WhatsApp webhook.
     The webhook accepts incoming messages for asynchronous replies, with Gemini customer service when configured.
 servers:
   - url: http://localhost:8080
@@ -15,6 +15,8 @@ tags:
     description: Platform admins manage tenants by ID. Tenant owners read and rename their own tenant through `/v1/tenants/me`.
   - name: Business Profiles
     description: Tenant owners manage the business information linked to their account.
+  - name: Conversations
+    description: Tenant owners read their inbox and conversation history.
   - name: Webhooks
     description: Meta verifies and delivers WhatsApp notifications through these endpoints.
 security:
@@ -326,6 +328,110 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/tenants/me/conversations:
+    get:
+      tags: [Conversations]
+      operationId: listMyConversations
+      summary: List the signed-in owner's conversations
+      description: |
+        Requires a tenant owner bearer token. Conversations are ordered by
+        latest message activity, falling back to creation time for empty
+        conversations. Use `next_cursor` to continue reading older conversations.
+      parameters:
+        - $ref: '#/components/parameters/InboxLimit'
+        - $ref: '#/components/parameters/InboxCursor'
+      responses:
+        '200':
+          description: A page of conversation summaries. An empty inbox returns an empty array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversations, next_cursor]
+                properties:
+                  conversations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConversationSummary'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '400':
+          $ref: '#/components/responses/InvalidCursorPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/TenantNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tenants/me/conversations/{conversationId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    get:
+      tags: [Conversations]
+      operationId: getMyConversation
+      summary: Get a conversation in the signed-in owner's inbox
+      description: Requires a tenant owner bearer token.
+      responses:
+        '200':
+          description: Conversation and customer details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties:
+                  conversation:
+                    $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tenants/me/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    get:
+      tags: [Conversations]
+      operationId: listMyConversationMessages
+      summary: List messages in a conversation
+      description: |
+        Requires a tenant owner bearer token. The first page contains the
+        latest messages, ordered oldest to newest within the page. Use
+        `next_cursor` to fetch older messages and prepend them to the transcript.
+        History includes all chat sessions for the conversation.
+      parameters:
+        - $ref: '#/components/parameters/InboxLimit'
+        - $ref: '#/components/parameters/InboxCursor'
+      responses:
+        '200':
+          description: A page of messages. An empty conversation or page returns an empty array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages, next_cursor]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConversationMessage'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '400':
+          $ref: '#/components/responses/InvalidCursorPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/tenants/{id}:
     parameters:
       - name: id
@@ -528,7 +634,35 @@ components:
   headers:
     BearerChallenge:
       schema: {type: string, const: Bearer}
+  parameters:
+    ConversationID:
+      name: conversationId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+      example: 42
+    InboxLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    InboxCursor:
+      name: cursor
+      in: query
+      description: The opaque `next_cursor` from the preceding page of this list.
+      schema: {type: string}
   responses:
+    ConversationNotFound:
+      description: The conversation ID is invalid or no matching conversation exists in the signed-in owner's tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InvalidCursorPage:
+      description: The cursor is invalid or the limit is outside the accepted range.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     BusinessProfileFound:
       description: Business profile details.
       content:
@@ -597,6 +731,44 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    NextCursor:
+      type: [string, 'null']
+      description: Pass this value as `cursor` for the next page. Null means there are no more results.
+    Conversation:
+      type: object
+      required: [id, customer_wa_id, customer_name, last_message_at, created_at]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        customer_wa_id: {type: string}
+        customer_name: {type: string}
+        last_message_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+    ConversationSummary:
+      allOf:
+        - $ref: '#/components/schemas/Conversation'
+        - type: object
+          required: [last_message_preview]
+          properties:
+            last_message_preview:
+              type: [string, 'null']
+              maxLength: 160
+              description: The beginning of the latest message, or null if there are no messages.
+    ConversationMessage:
+      type: object
+      required: [id, direction, content, created_at]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        direction: {type: string, enum: [inbound, outbound]}
+        content: {type: string}
+        created_at: {type: string, format: date-time}
+        chat_session_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Present when the message is linked to a chat session.
+        whatsapp_message_id:
+          type: string
+          description: Present when a WhatsApp message ID was recorded.
     BusinessProfile:
       type: object
       additionalProperties: false

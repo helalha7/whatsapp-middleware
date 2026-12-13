@@ -127,12 +127,13 @@ func TestStoreListByConversation(t *testing.T) {
 	}
 	defer db.Close()
 
-	mock.ExpectQuery("SELECT (.+) FROM \\(").
-		WithArgs(int64(7), int64(12), 50).
+	before := &data.Cursor{Timestamp: createdAt.Add(time.Second), ID: 22}
+	mock.ExpectQuery(`WHERE c.tenant_id = \? AND c.id = \? AND \(m.created_at < \? OR \(m.created_at = \? AND m.id < \?\)\)`).
+		WithArgs(int64(7), int64(12), before.Timestamp, before.Timestamp, before.ID, 50).
 		WillReturnRows(rows)
 
 	store := &Store{DB: db}
-	messages, err := store.ListByConversation(context.Background(), 7, 12, 50)
+	messages, err := store.ListByConversation(context.Background(), 7, 12, before, 50)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

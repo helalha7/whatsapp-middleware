@@ -2,7 +2,7 @@ package data
 
 import "strings"
 
-const maxPageSize = 100
+const MaxPageSize = 100
 
 type Filters struct {
 	Page         int
@@ -19,7 +19,7 @@ func (f Filters) Validate() map[string]string {
 	}
 	if f.PageSize < 1 {
 		errors["page_size"] = "must be greater than zero"
-	} else if f.PageSize > maxPageSize {
+	} else if f.PageSize > MaxPageSize {
 		errors["page_size"] = "must not be greater than 100"
 	}
 	if !f.sortIsSafe() {

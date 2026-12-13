@@ -170,9 +170,9 @@ func TestStoreGet(t *testing.T) {
 
 func TestStoreListByTenant(t *testing.T) {
 	createdAt := time.Date(2026, time.November, 26, 10, 0, 0, 0, time.UTC)
-	rows := sqlmock.NewRows(conversationColumns()).
-		AddRow(2, 7, "15550000002", "Grace Hopper", createdAt.Add(time.Hour), createdAt).
-		AddRow(1, 7, "15550000001", "Ada Lovelace", nil, createdAt)
+	rows := sqlmock.NewRows(append(conversationColumns(), "last_message_preview")).
+		AddRow(2, 7, "15550000002", "Grace Hopper", createdAt.Add(time.Hour), createdAt, "Hello").
+		AddRow(1, 7, "15550000001", "Ada Lovelace", nil, createdAt, nil)
 
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -180,12 +180,13 @@ func TestStoreListByTenant(t *testing.T) {
 	}
 	defer db.Close()
 
-	mock.ExpectQuery("SELECT (.+) FROM conversations WHERE tenant_id = \\? ORDER BY").
-		WithArgs(int64(7), 50).
+	before := &data.Cursor{Timestamp: createdAt.Add(2 * time.Hour), ID: 3}
+	mock.ExpectQuery(`SELECT (.+) LEFT\(m.content, 160\) (.+) FROM conversations WHERE tenant_id = \? AND \(COALESCE`).
+		WithArgs(int64(7), before.Timestamp, before.Timestamp, before.ID, 50).
 		WillReturnRows(rows)
 
 	store := &Store{DB: db}
-	conversations, err := store.ListByTenant(context.Background(), 7, 50)
+	conversations, err := store.ListByTenant(context.Background(), 7, before, 50)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -194,6 +195,10 @@ func TestStoreListByTenant(t *testing.T) {
 	}
 	if conversations[0].ID != 2 || conversations[1].ID != 1 {
 		t.Errorf("unexpected conversation order: %+v", conversations)
+	}
+	if conversations[0].LastMessagePreview == nil || *conversations[0].LastMessagePreview != "Hello" ||
+		conversations[1].LastMessagePreview != nil {
+		t.Errorf("unexpected conversation previews: %+v", conversations)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet database expectations: %v", err)
@@ -213,7 +218,7 @@ func TestStoreListByTenantReturnsDatabaseError(t *testing.T) {
 		WillReturnError(databaseError)
 
 	store := &Store{DB: db}
-	_, err = store.ListByTenant(context.Background(), 7, 50)
+	_, err = store.ListByTenant(context.Background(), 7, nil, 50)
 	if err != databaseError {
 		t.Fatalf("expected original error %v, got %v", databaseError, err)
 	}

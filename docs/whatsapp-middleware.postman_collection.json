@@ -16,6 +16,7 @@
     { "key": "ownerPassword", "value": "" },
     { "key": "ownerToken", "value": "", "description": "Set automatically by Sign in as tenant owner." },
     { "key": "tenantId", "value": "", "description": "Set this to the tenant you want to administer. Create tenant sets it automatically." },
+    { "key": "conversationId", "value": "", "description": "Set to a conversation ID from List my conversations." },
     { "key": "tenantName", "value": "Example Clinic" },
     { "key": "wabaId", "value": "100000000000001" },
     { "key": "phoneNumberId", "value": "100000000000002" },
@@ -286,6 +287,30 @@
             },
             "url": "{{baseUrl}}/v1/tenants/me/business",
             "description": "Creates or replaces the whole profile. Name is the business name. Omitted optional fields are cleared."
+          }
+        },
+        {
+          "name": "List my conversations",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/conversations",
+            "description": "Lists conversations by most recent activity. Use limit to change the page size and pass next_cursor as the cursor query parameter for the next page."
+          }
+        },
+        {
+          "name": "Get my conversation",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/conversations/{{conversationId}}",
+            "description": "Set conversationId to an ID from the signed-in owner's inbox."
+          }
+        },
+        {
+          "name": "List my conversation messages",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/conversations/{{conversationId}}/messages",
+            "description": "Returns the latest page of the full conversation, ordered oldest to newest within the page. Pass next_cursor as the cursor query parameter to load older messages."
           }
         }
       ]

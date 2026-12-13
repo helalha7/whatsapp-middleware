@@ -15,15 +15,22 @@ type Envelope map[string]any
 const maxJSONBodyBytes = 1 << 20
 
 func ReadIdParam(r *http.Request) (int, error) {
-	idPath := r.PathValue("id")
-	id, err := strconv.Atoi(idPath)
+	id, err := readIDParam(r, "id", strconv.IntSize)
+	return int(id), err
+}
+
+func ReadInt64IDParam(r *http.Request, name string) (int64, error) {
+	return readIDParam(r, name, 64)
+}
+
+func readIDParam(r *http.Request, name string, bitSize int) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, bitSize)
 	if err != nil {
 		return 0, err
 	}
 	if id < 1 {
 		return 0, errors.New("ID must be greater than zero")
 	}
-
 	return id, nil
 }
 

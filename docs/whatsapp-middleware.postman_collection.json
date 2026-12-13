@@ -11,19 +11,43 @@
     { "key": "baseUrl", "value": "http://localhost:8080" },
     { "key": "adminUsername", "value": "" },
     { "key": "adminPassword", "value": "" },
-    { "key": "adminToken", "value": "", "description": "Set automatically by Sign in as platform admin." },
+    {
+      "key": "adminToken",
+      "value": "",
+      "description": "Set automatically by Sign in as platform admin."
+    },
     { "key": "ownerUsername", "value": "" },
     { "key": "ownerPassword", "value": "" },
-    { "key": "ownerToken", "value": "", "description": "Set automatically by Sign in as tenant owner." },
-    { "key": "tenantId", "value": "", "description": "Set this to the tenant you want to administer. Create tenant sets it automatically." },
-    { "key": "conversationId", "value": "", "description": "Set to a conversation ID from List my conversations." },
+    {
+      "key": "ownerToken",
+      "value": "",
+      "description": "Set automatically by Sign in as tenant owner."
+    },
+    {
+      "key": "tenantId",
+      "value": "",
+      "description": "Set this to the tenant you want to administer. Create tenant sets it automatically."
+    },
+    {
+      "key": "conversationId",
+      "value": "",
+      "description": "Set to a conversation ID from List my conversations."
+    },
     { "key": "tenantName", "value": "Example Clinic" },
     { "key": "wabaId", "value": "100000000000001" },
     { "key": "phoneNumberId", "value": "100000000000002" },
     { "key": "displayPhoneNumber", "value": "15550100123" },
     { "key": "whatsappAccessToken", "value": "" },
-    { "key": "metaVerifyToken", "value": "", "description": "The webhook verify token configured for the middleware." },
-    { "key": "metaAppSecret", "value": "", "description": "The Meta app secret used to sign the sample notification." },
+    {
+      "key": "metaVerifyToken",
+      "value": "",
+      "description": "The webhook verify token configured for the middleware."
+    },
+    {
+      "key": "metaAppSecret",
+      "value": "",
+      "description": "The Meta app secret used to sign the sample notification."
+    },
     { "key": "webhookChallenge", "value": "123456" }
   ],
   "item": [
@@ -61,7 +85,11 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{{loginBody}}", "options": { "raw": { "language": "json" } } },
+            "body": {
+              "mode": "raw",
+              "raw": "{{loginBody}}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": "{{baseUrl}}/v1/tokens"
           }
         },
@@ -96,7 +124,11 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{{loginBody}}", "options": { "raw": { "language": "json" } } },
+            "body": {
+              "mode": "raw",
+              "raw": "{{loginBody}}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": "{{baseUrl}}/v1/tokens"
           }
         },
@@ -119,7 +151,9 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
             },
             "method": "DELETE",
             "url": "{{baseUrl}}/v1/tokens/current"
@@ -144,7 +178,9 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }]
+              "bearer": [
+                { "key": "token", "value": "{{ownerToken}}", "type": "string" }
+              ]
             },
             "method": "DELETE",
             "url": "{{baseUrl}}/v1/tokens/current"
@@ -156,7 +192,9 @@
       "name": "Platform Admin",
       "auth": {
         "type": "bearer",
-        "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }]
+        "bearer": [
+          { "key": "token", "value": "{{adminToken}}", "type": "string" }
+        ]
       },
       "item": [
         {
@@ -211,7 +249,11 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{{createTenantBody}}", "options": { "raw": { "language": "json" } } },
+            "body": {
+              "mode": "raw",
+              "raw": "{{createTenantBody}}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": "{{baseUrl}}/v1/tenants",
             "description": "Creates the business and its login using the tenant and owner variables. On success, tenantId is set from the response."
           }
@@ -228,7 +270,11 @@
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Example Clinic Downtown\"\n}", "options": { "raw": { "language": "json" } } },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Example Clinic Downtown\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": "{{baseUrl}}/v1/tenants/{{tenantId}}",
             "description": "Supply only the fields to change. Admins can update the name, WhatsApp IDs, display phone number, and access token."
           }
@@ -247,7 +293,9 @@
       "name": "Tenant Owner",
       "auth": {
         "type": "bearer",
-        "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }]
+        "bearer": [
+          { "key": "token", "value": "{{ownerToken}}", "type": "string" }
+        ]
       },
       "item": [
         {
@@ -262,7 +310,11 @@
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"name\": \"My Clinic Downtown\"\n}", "options": { "raw": { "language": "json" } } },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"My Clinic Downtown\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
             "url": "{{baseUrl}}/v1/tenants/me",
             "description": "Only name can be supplied. The API derives the tenant ID from the owner account."
           }

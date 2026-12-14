@@ -104,6 +104,7 @@ Messaging processor
 | `internal/sender`        | Sends messages through the WhatsApp Cloud API                                 |
 | `internal/tenant`        | Tenant model, persistence and HTTP endpoints                                  |
 | `internal/business`      | Tenant-owned business profile validation, persistence and HTTP endpoints      |
+| `internal/service`       | Tenant-scoped service catalog and custom hours persistence                    |
 | `internal/httpx`         | Shared HTTP, JSON and query-parameter helpers                                 |
 
 ## Business Information and Planned Service Replies
@@ -194,7 +195,7 @@ CREATE TABLE business_information (
 `business_information.tenant_id` is both the primary key and a foreign key, so
 each tenant can have at most one profile. Deleting a tenant deletes its profile.
 
-The following tables are planned:
+The `business_hours` table is planned:
 
 ```sql
 CREATE TABLE business_hours (
@@ -208,7 +209,11 @@ CREATE TABLE business_hours (
     CHECK (day_of_week BETWEEN 0 AND 6),
     CHECK (opens_at < closes_at)
 );
+```
 
+The service catalog migration creates these tables:
+
+```sql
 CREATE TABLE services (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     tenant_id BIGINT NOT NULL,
@@ -217,10 +222,12 @@ CREATE TABLE services (
     duration_minutes SMALLINT UNSIGNED NOT NULL,
     price DECIMAL(10,2) NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    version INT NOT NULL DEFAULT 1,
 
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     CHECK (duration_minutes > 0),
-    CHECK (price >= 0)
+    CHECK (price >= 0),
+    CHECK (version > 0)
 );
 
 CREATE TABLE service_hours (
@@ -230,17 +237,19 @@ CREATE TABLE service_hours (
     closes_at TIME NOT NULL,
 
     PRIMARY KEY (service_id, day_of_week, opens_at),
-    FOREIGN KEY (service_id) REFERENCES services(id),
+    FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
     CHECK (day_of_week BETWEEN 0 AND 6),
-    CHECK (opens_at < closes_at)
+    CHECK (opens_at >= '00:00:00' AND opens_at < closes_at AND closes_at <= '24:00:00')
 );
 ```
 
 Each service has its own ID and shares its tenant's `tenant_id` with that tenant's other services.
+Service edits and replacements of custom hours share the service's `version`.
+The store checks and advances it in the same transaction as a schedule replacement.
 
 Use `0` for Sunday through `6` for Saturday in both hours tables, matching Go's `time.Weekday`. Store local times in the business profile's timezone. Multiple rows for one day represent separate opening intervals.
 
-Store prices directly in shekels. For example, a haircut that costs ₪60.00 has `price = 60.00`. Scope service reads and updates by `tenant_id`. Return active services to the workflow and set `is_active` to false when retiring a service so existing bookings can still reference its ID.
+Store prices directly in shekels. For example, a haircut that costs ₪60.00 has `price = 60.00`. The Go store represents prices as decimal strings so it can preserve the exact amount. Scope service reads and updates by `tenant_id`. Return active services to the workflow and set `is_active` to false when retiring a service so existing bookings can still reference its ID.
 
 ### Service opening hours
 

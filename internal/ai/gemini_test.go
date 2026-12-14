@@ -104,8 +104,7 @@ func TestGeminiBusinessInformationCall(t *testing.T) {
 			}
 			var lookedUp bool
 			gemini := &Gemini{
-				models: client.Models,
-				model:  defaultModel,
+				client: &GeminiClient{models: client.Models, model: defaultModel},
 				profiles: profileLookup(func(_ context.Context, id int64) (*business.Profile, error) {
 					lookedUp = true
 					if id != tenantID {

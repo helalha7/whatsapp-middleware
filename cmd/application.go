@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/helalha7/whatsapp-middleware/internal/ai"
+	"github.com/helalha7/whatsapp-middleware/internal/ai/classifier"
 	"github.com/helalha7/whatsapp-middleware/internal/business"
 	"github.com/helalha7/whatsapp-middleware/internal/conversation"
 	"github.com/helalha7/whatsapp-middleware/internal/event"
@@ -54,14 +55,14 @@ func newApplication(cfg config) (*application, error) {
 	var responder messaging.TextResponder
 	processTimeout := inboundProcessTimeout
 	if cfg.ai.geminiAPIKey != "" {
-		gemini, err := ai.NewGemini(context.Background(), cfg.ai.geminiAPIKey, cfg.ai.geminiModel, stores.businesses)
+		gemini, err := ai.NewGeminiClient(context.Background(), cfg.ai.geminiAPIKey, cfg.ai.geminiModel)
 		if err != nil {
 			db.Close()
 			return nil, err
 		}
-		responder = gemini
+		responder = classifier.New(gemini)
 		processTimeout = geminiProcessTimeout
-		log.Println("Gemini customer-service replies enabled")
+		log.Println("Gemini intent preview replies enabled")
 	}
 	messageProcessor := messaging.NewProcessor(
 		stores.tenants,

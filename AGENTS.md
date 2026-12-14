@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This service receives WhatsApp Cloud API webhooks and routes normalized inbound messages to in-memory queues partitioned by WhatsApp customer ID. Gemini replies use the active chat session and tenant profile when configured; otherwise the service echoes text.
+This service receives WhatsApp Cloud API webhooks and routes normalized inbound messages to in-memory queues partitioned by WhatsApp customer ID. The current Gemini preview uses the active chat session and replies with a raw intent label when configured; otherwise the service echoes text.
 
 Tenant owners can configure a business profile after signing in. The next planned workflow adds weekly business and service hours, service catalogs, and native WhatsApp location replies. The schema and behavior documented in `README.md` are the source of truth for that work; do not describe planned functionality as already implemented.
 

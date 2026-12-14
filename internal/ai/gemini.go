@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	defaultModel            = "gemini-3.5-flash-lite"
 	businessInformationTool = "get_business_information"
 	customerServicePrompt   = `You are the WhatsApp customer-service assistant for the business in the tool result.
 Reply briefly and naturally in the customer's language. Use earlier chat turns to understand follow-up questions.
@@ -29,23 +28,16 @@ type businessProfileStore interface {
 }
 
 type Gemini struct {
-	models   *genai.Models
-	model    string
+	client   *GeminiClient
 	profiles businessProfileStore
 }
 
 func NewGemini(ctx context.Context, apiKey, model string, profiles businessProfileStore) (*Gemini, error) {
-	if model == "" {
-		model = defaultModel
-	}
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:  apiKey,
-		Backend: genai.BackendGeminiAPI,
-	})
+	client, err := NewGeminiClient(ctx, apiKey, model)
 	if err != nil {
-		return nil, errors.New("initialize Gemini client")
+		return nil, err
 	}
-	return &Gemini{models: client.Models, model: model, profiles: profiles}, nil
+	return &Gemini{client: client, profiles: profiles}, nil
 }
 
 // Reply answers the latest customer message using the active session and tenant profile.
@@ -68,7 +60,7 @@ func (g *Gemini) Reply(ctx context.Context, tenantID int64, history []message.Me
 		},
 	}
 
-	lookup, err := g.generate(ctx, contents, config)
+	lookup, err := g.client.generate(ctx, contents, config)
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +83,7 @@ func (g *Gemini) Reply(ctx context.Context, tenantID int64, history []message.Me
 	}}, genai.RoleUser))
 	config.ToolConfig.FunctionCallingConfig.Mode = genai.FunctionCallingConfigModeNone
 
-	answer, err := g.generate(ctx, contents, config)
+	answer, err := g.client.generate(ctx, contents, config)
 	if err != nil {
 		return "", err
 	}
@@ -103,33 +95,6 @@ func (g *Gemini) Reply(ctx context.Context, tenantID int64, history []message.Me
 		return "", errors.New("Gemini returned an empty customer reply")
 	}
 	return text, nil
-}
-
-func conversationContents(history []message.Message) ([]*genai.Content, error) {
-	if len(history) == 0 || history[len(history)-1].Direction != message.DirectionInbound {
-		return nil, errors.New("AI conversation history must end with a customer message")
-	}
-
-	contents := make([]*genai.Content, 0, len(history))
-	for _, msg := range history {
-		var role genai.Role
-		switch msg.Direction {
-		case message.DirectionInbound:
-			role = genai.RoleUser
-		case message.DirectionOutbound:
-			role = genai.RoleModel
-		default:
-			return nil, errors.New("unexpected message direction in AI conversation history")
-		}
-
-		part := genai.NewPartFromText(msg.Content)
-		if last := len(contents) - 1; last >= 0 && contents[last].Role == string(role) {
-			contents[last].Parts = append(contents[last].Parts, part)
-		} else {
-			contents = append(contents, genai.NewContentFromParts([]*genai.Part{part}, role))
-		}
-	}
-	return contents, nil
 }
 
 func (g *Gemini) businessInformation(ctx context.Context, tenantID int64) (map[string]any, error) {
@@ -149,21 +114,4 @@ func (g *Gemini) businessInformation(ctx context.Context, tenantID int64) (map[s
 		"latitude":       profile.Latitude,
 		"longitude":      profile.Longitude,
 	}}, nil
-}
-
-func (g *Gemini) generate(ctx context.Context, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
-	response, err := g.models.GenerateContent(ctx, g.model, contents, config)
-	if err == nil {
-		return response, nil
-	}
-	// The provider's error body can contain request content.
-	var apiErr genai.APIError
-	switch {
-	case ctx.Err() != nil:
-		return nil, fmt.Errorf("generate Gemini reply: %w", ctx.Err())
-	case errors.As(err, &apiErr):
-		return nil, fmt.Errorf("Gemini API returned HTTP %d", apiErr.Code)
-	default:
-		return nil, errors.New("Gemini request failed")
-	}
 }

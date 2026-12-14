@@ -33,9 +33,10 @@ processes deliveries in queue insertion order.
 
 ## Priority 3: Messaging Workflow
 
-Gemini uses the active chat session as context for follow-ups and answers
-business questions from the tenant's profile. Weekly hours, service catalogs,
-and native location replies are still planned.
+The Gemini intent preview uses the active chat session and replies on WhatsApp
+with the selected label. The classifier can also be evaluated on synthetic
+chats. Executing workflows by intent, creating tickets for human support, and
+answering from weekly hours or service catalogs are still planned.
 
 The read-only tenant inbox exposes paginated conversations and message history
 across chat sessions. The Next.js frontend in `web/` uses this inbox for
@@ -105,6 +106,6 @@ current account and role through `/v1/accounts/me`.
 
 - Each worker reads from a buffered in-memory Go channel.
 - Processing failures are logged but not retried.
-- Text messages use Gemini when configured and echo mode otherwise. Interactive messages are currently ignored by the messaging processor.
+- Text messages receive an intent label when Gemini is configured and use echo mode otherwise. Interactive messages are currently ignored by the messaging processor.
 - Receipt idempotency prevents repeated webhook handoff but does not guarantee successful processing.
 - The service runs as a single process; ordering is local to its in-memory queues.

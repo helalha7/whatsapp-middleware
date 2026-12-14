@@ -31,19 +31,19 @@ tells the customer the status recorded there.
 
 ### What each part owns
 
-| Part | Responsibility |
-| --- | --- |
-| **Gemini** | Understand follow-ups, ask for missing details, and call tools to look up information or request an action. |
-| **WhatsApp Middleware** | Manage tenant-scoped business information, chat history, and the owner's inbox. Validate requests and call the appropriate business API. |
-| **Existing business systems** | Own the operational records, such as appointment availability, confirmed bookings, and repair statuses. |
+| Part                          | Responsibility                                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gemini**                    | Understand follow-ups, ask for missing details, and call tools to look up information or request an action.                              |
+| **WhatsApp Middleware**       | Manage tenant-scoped business information, chat history, and the owner's inbox. Validate requests and call the appropriate business API. |
+| **Existing business systems** | Own the operational records, such as appointment availability, confirmed bookings, and repair statuses.                                  |
 
 ### What works today
 
 - The Go service receives and verifies WhatsApp webhooks, checks for duplicate
   deliveries, and hands new messages to background workers.
-- When Gemini is configured, it answers text questions using the active chat
-  session and the tenant's saved business profile. Otherwise, the service
-  echoes text.
+- When Gemini is configured, the current preview classifies the latest customer
+  message in the active chat session and replies with the intent label.
+  Otherwise, the service echoes text.
 - Tenant owners can manage their profile through the API and review their
   conversations in the web inbox.
 
@@ -75,7 +75,7 @@ Messaging processor
     ├── Active chat-session selection
     ├── Inbound message persistence and session activity update
     ├── Active chat-session history lookup
-    ├── Gemini with session history and tenant-scoped profile lookup, or echo
+    ├── Gemini intent preview using session history, or echo
     ├── WhatsApp sender
     └── Outbound message persistence
             ↓
@@ -84,26 +84,27 @@ Messaging processor
 
 ## Package Responsibilities
 
-| Package                 | Responsibility                                                                |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `cmd`                   | Configuration, dependency wiring, server and worker lifecycle                 |
-| `internal/listener`     | Meta verification, signature validation, payload parsing and normalization    |
-| `internal/event`        | Normalized inbound event types                                                |
-| `internal/data`         | Shared persistence errors, MySQL inspection and list pagination primitives    |
-| `internal/account`      | Account persistence, username validation, and password hashing                |
-| `internal/token`        | Issue, look up, and revoke bearer tokens                                      |
-| `internal/idempotency`  | Deduplicates inbound webhook handoff; it does not track processing completion |
-| `internal/conversation` | Persists customer conversations and serves the tenant inbox                   |
-| `internal/chatsession`  | Starts or continues inactivity-based chatbot sessions                         |
-| `internal/message`      | Persists messages, updates conversation activity, and serves transcripts       |
-| `internal/queue`        | Generic buffered in-memory queues and routing by key                         |
-| `internal/worker`       | Generic concurrent worker pool                                                |
-| `internal/messaging`    | Coordinates inbound message processing and responses                          |
-| `internal/ai`           | Generates Gemini replies using a read-only, tenant-scoped business profile tool |
-| `internal/sender`       | Sends messages through the WhatsApp Cloud API                                 |
-| `internal/tenant`       | Tenant model, persistence and HTTP endpoints                                  |
-| `internal/business`     | Tenant-owned business profile validation, persistence and HTTP endpoints      |
-| `internal/httpx`        | Shared HTTP, JSON and query-parameter helpers                                 |
+| Package                  | Responsibility                                                                |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `cmd`                    | Configuration, dependency wiring, server and worker lifecycle                 |
+| `internal/listener`      | Meta verification, signature validation, payload parsing and normalization    |
+| `internal/event`         | Normalized inbound event types                                                |
+| `internal/data`          | Shared persistence errors, MySQL inspection and list pagination primitives    |
+| `internal/account`       | Account persistence, username validation, and password hashing                |
+| `internal/token`         | Issue, look up, and revoke bearer tokens                                      |
+| `internal/idempotency`   | Deduplicates inbound webhook handoff; it does not track processing completion |
+| `internal/conversation`  | Persists customer conversations and serves the tenant inbox                   |
+| `internal/chatsession`   | Starts or continues inactivity-based chatbot sessions                         |
+| `internal/message`       | Persists messages, updates conversation activity, and serves transcripts      |
+| `internal/queue`         | Generic buffered in-memory queues and routing by key                          |
+| `internal/worker`        | Generic concurrent worker pool                                                |
+| `internal/messaging`     | Coordinates inbound message processing and responses                          |
+| `internal/ai`            | Shared Gemini client and customer replies using the tenant's business profile |
+| `internal/ai/classifier` | Classifies customer intent from chat history and returns the preview reply    |
+| `internal/sender`        | Sends messages through the WhatsApp Cloud API                                 |
+| `internal/tenant`        | Tenant model, persistence and HTTP endpoints                                  |
+| `internal/business`      | Tenant-owned business profile validation, persistence and HTTP endpoints      |
+| `internal/httpx`         | Shared HTTP, JSON and query-parameter helpers                                 |
 
 ## Business Information and Planned Service Replies
 
@@ -132,7 +133,7 @@ curl --request PUT http://localhost:8080/v1/tenants/me/business \
   --json '{"name":"Nar Barber","timezone":"Asia/Jerusalem"}'
 ```
 
-### Gemini customer-service replies
+### Gemini intent preview
 
 Add a [Gemini API key](https://aistudio.google.com/app/apikey) to your local `.env`
 and run the service:
@@ -145,20 +146,23 @@ GEMINI_API_KEY=your-key
 go run ./cmd
 ```
 
-With the Meta webhook configured, send **“Do you take walk-ins?”** to the
-WhatsApp number of a tenant with a saved profile. For Nar Barber, the reply
-should convey the saved policy: walk-ins are welcome when a chair is available.
-Follow up with **“What about Saturday?”** in the same session to try the
-conversation context. No tenant ID is needed: the service resolves it from the
-verified webhook's WhatsApp Business Account ID.
+With the Meta webhook configured, send **“Do you take walk-ins?”** to a
+registered tenant's WhatsApp number. The reply is the plain text
+`business_question`. Follow up with **“What about Saturday?”** in the same
+session to try the conversation context. The middleware resolves the tenant
+from the verified webhook's WhatsApp Business Account ID.
 
-Gemini calls `get_business_information` without arguments. The service reads
-that tenant's business name, description, address, timezone, walk-in policy,
-and optional map pin from MySQL. Gemini receives the active session's customer
-messages and assistant replies, including the latest message, plus the profile
-data. WhatsApp delivery and reply persistence stay in the messaging workflow.
-Opening hours, service prices, bookings, and native location replies are
-outside this version.
+`internal/ai/classifier` uses active chat history to select one of
+`business_question`, `appointment`, `human_support`, `greeting`, or
+`unsupported_request`. Requests for a person, problem reports, and requests to
+open a ticket all map to `human_support`. The preview sends and saves the label
+as the reply. Executing a workflow based on that label is still planned.
+
+Run the evaluation with synthetic chats and your existing Gemini key:
+
+```bash
+RUN_GEMINI_EVAL=1 go test ./internal/ai/classifier -run '^TestLiveGeminiIntents$' -count=1 -v
+```
 
 ### Business database schema
 
@@ -282,14 +286,14 @@ cp .env.example .env
 
 Configure these values:
 
-| Variable                  | Description                                                    |
-| ------------------------- | -------------------------------------------------------------- |
-| `verify_token`            | Token chosen for Meta webhook verification                     |
-| `app_secret`              | Meta application secret used to verify webhook signatures      |
-| `db_dsn`                  | MySQL DSN used by the service                                  |
-| `ai_session_idle_timeout` | Inactivity before a new chat session starts; defaults to `10m` |
-| `GEMINI_API_KEY`          | Enables Gemini replies when set; leave blank for echo mode    |
-| `GEMINI_MODEL`            | Gemini model to use; defaults to `gemini-3.5-flash-lite`        |
+| Variable                  | Description                                                        |
+| ------------------------- | ------------------------------------------------------------------ |
+| `verify_token`            | Token chosen for Meta webhook verification                         |
+| `app_secret`              | Meta application secret used to verify webhook signatures          |
+| `db_dsn`                  | MySQL DSN used by the service                                      |
+| `ai_session_idle_timeout` | Inactivity before a new chat session starts; defaults to `10m`     |
+| `GEMINI_API_KEY`          | Enables intent preview replies when set; leave blank for echo mode |
+| `GEMINI_MODEL`            | Gemini model to use; defaults to `gemini-3.5-flash-lite`           |
 
 Do not commit `.env` or real access tokens.
 
@@ -429,11 +433,11 @@ curl --request DELETE http://localhost:8080/v1/tokens/current \
 Use a tenant-owner bearer token to read the conversations and messages that
 belong to the signed-in tenant.
 
-| Endpoint | Behavior |
-| --- | --- |
-| `GET /v1/tenants/me/conversations` | List conversation summaries by most recent activity, including customer details and up to 160 characters from the latest message. |
-| `GET /v1/tenants/me/conversations/{conversationId}` | Read a conversation's customer details and timestamps. |
-| `GET /v1/tenants/me/conversations/{conversationId}/messages` | Read the latest messages across all chat sessions in the conversation, oldest to newest within the page. |
+| Endpoint                                                     | Behavior                                                                                                                          |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/tenants/me/conversations`                           | List conversation summaries by most recent activity, including customer details and up to 160 characters from the latest message. |
+| `GET /v1/tenants/me/conversations/{conversationId}`          | Read a conversation's customer details and timestamps.                                                                            |
+| `GET /v1/tenants/me/conversations/{conversationId}/messages` | Read the latest messages across all chat sessions in the conversation, oldest to newest within the page.                          |
 
 Both list endpoints accept `limit` (default `20`, maximum `100`) and `cursor`.
 Pass the returned `next_cursor` as `cursor` on the next request. A `null`

@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Account tokens, tenant administration, business profiles, tenant inboxes, and the Meta WhatsApp webhook.
-    The webhook accepts incoming messages for asynchronous replies, with Gemini customer service when configured.
+    The webhook accepts incoming messages for asynchronous replies, with a Gemini intent preview when configured.
 servers:
   - url: http://localhost:8080
     description: Local development
@@ -600,10 +600,10 @@ paths:
 
         The WhatsApp Business Account ID (`entry[].id`) determines the tenant.
         When `GEMINI_API_KEY` is configured, Gemini uses the active chat
-        session's customer messages and assistant replies, along with that
-        tenant's saved business profile. A new session begins after the
-        configured inactivity timeout. Without Gemini, replies echo the
-        active session's incoming text.
+        session to classify the latest message. The WhatsApp reply is the
+        intent label, such as `business_question` or `human_support`. A new
+        session begins after the configured inactivity timeout. Without Gemini,
+        replies echo the active session's incoming text.
 
         Duplicate deliveries and unsupported changes are acknowledged.
         Any reply is sent separately through WhatsApp.

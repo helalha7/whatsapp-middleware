@@ -38,7 +38,8 @@ business questions from the tenant's profile. Weekly hours, service catalogs,
 and native location replies are still planned.
 
 The read-only tenant inbox exposes paginated conversations and message history
-across chat sessions.
+across chat sessions. The Next.js frontend in `web/` uses this inbox for
+tenant owners and the existing tenant list for platform admins.
 
 - Decide how interactive button and list replies should be processed.
 - Do not report ignored message types as successfully processed.

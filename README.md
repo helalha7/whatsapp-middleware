@@ -291,6 +291,26 @@ For production mode, provide environment variables externally:
 go run ./cmd -env=production
 ```
 
+## Run the Frontend
+
+With the Go API running, use Node.js 24 or newer:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Open <http://localhost:3000> and sign in with an existing middleware account.
+Tenant owners land in the read-only inbox and platform admins see the tenant
+list. The Next.js server talks to the API at `http://127.0.0.1:8080` by default.
+Set `API_BASE_URL` in `web/.env.local` or the server environment if the API is
+running elsewhere. Use `npm run typecheck` and `npm run build` to check the web app.
+
+The frontend keeps the bearer token in an `HttpOnly` cookie and uses
+`GET /v1/accounts/me` on the server to restore the session. For deployment,
+serve the frontend over HTTPS so the production session cookie can be sent.
+
 ## Tenant Administration
 
 Tenant endpoints manage WhatsApp business data. The separate `accounts` table

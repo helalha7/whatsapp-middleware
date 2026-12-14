@@ -19,6 +19,7 @@ const (
 )
 
 type tokenStore interface {
+	IdentityStore
 	Insert(ctx context.Context, token Token, verifiedPasswordHash string) error
 	Delete(ctx context.Context, hash [sha256.Size]byte) error
 }
@@ -42,7 +43,20 @@ func RegisterRoutes(mux *http.ServeMux, tokens tokenStore, accounts accountStore
 
 	mux.HandleFunc("POST /v1/tokens", h.Create)
 	mux.HandleFunc("DELETE /v1/tokens/current", h.Delete)
+	mux.Handle("GET /v1/accounts/me", Authenticate(tokens, http.HandlerFunc(currentAccount)))
 	return nil
+}
+
+func currentAccount(w http.ResponseWriter, r *http.Request) {
+	identity, _ := IdentityFromContext(r.Context())
+	response := httpx.Envelope{
+		"username":  identity.Username,
+		"role":      identity.Role,
+		"tenant_id": identity.TenantID,
+	}
+	if err := httpx.WriteJSON(w, http.StatusOK, response, nil); err != nil {
+		httpx.ServerErrorResponse(w, r, err)
+	}
 }
 
 func (h *handler) Create(w http.ResponseWriter, r *http.Request) {

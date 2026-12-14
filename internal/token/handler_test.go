@@ -41,8 +41,16 @@ func (s *loginStub) Delete(_ context.Context, hash [sha256.Size]byte) error {
 	return nil
 }
 
+func (s *loginStub) GetIdentity(_ context.Context, hash [sha256.Size]byte) (*Identity, error) {
+	if s.saved == nil || s.saved.Hash != hash || !s.saved.ExpiresAt.After(time.Now()) {
+		return nil, data.ErrRecordNotFound
+	}
+	return &Identity{Username: s.owner.Username, Role: s.owner.Role, TenantID: s.owner.TenantID}, nil
+}
+
 func TestTokenRoutes(t *testing.T) {
-	owner := &account.Account{Username: "demo-user"}
+	tenantID := 4
+	owner := &account.Account{Username: "demo-user", Role: account.RoleTenantOwner, TenantID: &tenantID}
 	if err := owner.SetPassword("example-password"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +89,29 @@ func TestTokenRoutes(t *testing.T) {
 		t.Fatal("the issued token did not match the stored record")
 	}
 
+	getAccount := func(bearer string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/v1/accounts/me", nil)
+		req.Header.Set("Authorization", bearer)
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, req)
+		return response
+	}
+	bearer := "Bearer " + issued.Token
+	if got := getAccount(bearer); got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" ||
+		got.Body.String() != `{"role":"tenant_owner","tenant_id":4,"username":"demo-user"}` {
+		t.Fatalf("unexpected tenant account response: %d %s", got.Code, got.Body.String())
+	}
+	owner.Role = account.RolePlatformAdmin
+	owner.TenantID = nil
+	if got := getAccount(bearer); got.Code != http.StatusOK ||
+		got.Body.String() != `{"role":"platform_admin","tenant_id":null,"username":"demo-user"}` {
+		t.Fatalf("unexpected admin account response: %d %s", got.Code, got.Body.String())
+	}
+	if got := getAccount(""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("account response without token: %d", got.Code)
+	}
+
 	revoke := func(authorization string) int {
 		req := httptest.NewRequest(http.MethodDelete, "/v1/tokens/current", nil)
 		req.Header.Set("Authorization", authorization)
@@ -93,5 +124,8 @@ func TestTokenRoutes(t *testing.T) {
 	}
 	if got := revoke("Bearer " + issued.Token); got != http.StatusNoContent || store.saved != nil {
 		t.Fatalf("revocation returned %d or failed to delete the token", got)
+	}
+	if got := getAccount(bearer); got.Code != http.StatusUnauthorized {
+		t.Fatalf("account response with revoked token: %d", got.Code)
 	}
 }

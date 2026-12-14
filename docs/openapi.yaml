@@ -96,6 +96,37 @@ paths:
                 error: a bearer token is required
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/accounts/me:
+    get:
+      tags: [Tokens]
+      operationId: getCurrentAccount
+      summary: Identify the signed-in account
+      description: Accepts a tenant owner or platform admin bearer token and returns the current account role and tenant scope.
+      responses:
+        '200':
+          description: The account linked to the bearer token.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentAccount'
+              examples:
+                tenantOwner:
+                  value:
+                    username: example-owner
+                    role: tenant_owner
+                    tenant_id: 4
+                platformAdmin:
+                  value:
+                    username: example-admin
+                    role: platform_admin
+                    tenant_id: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/tenants:
     get:
       tags: [Tenants]
@@ -731,6 +762,18 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    CurrentAccount:
+      type: object
+      additionalProperties: false
+      required: [username, role, tenant_id]
+      properties:
+        username: {type: string}
+        role: {type: string, enum: [tenant_owner, platform_admin]}
+        tenant_id:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: The account's tenant ID, or null for a platform admin.
     NextCursor:
       type: [string, 'null']
       description: Pass this value as `cursor` for the next page. Null means there are no more results.

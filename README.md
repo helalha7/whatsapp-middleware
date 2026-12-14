@@ -345,7 +345,10 @@ curl http://localhost:8080/v1/tokens \
 ```
 
 Success returns `201` with `token` and `expires_at`. Tokens expire after eight
-hours, and the database stores only their hashes. To revoke a token:
+hours, and the database stores only their hashes. `GET /v1/accounts/me` returns
+the current account's `username`, `role`, and `tenant_id` (`null` for platform
+admins). Both roles can use this endpoint with their bearer token. To revoke a
+token:
 
 ```bash
 curl --request DELETE http://localhost:8080/v1/tokens/current \

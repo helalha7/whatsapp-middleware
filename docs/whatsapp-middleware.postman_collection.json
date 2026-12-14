@@ -133,6 +133,34 @@
           }
         },
         {
+          "name": "Get my platform admin account",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{adminToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/accounts/me",
+            "description": "Returns the signed-in account with role platform_admin and a null tenant_id."
+          }
+        },
+        {
+          "name": "Get my tenant owner account",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{ownerToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/accounts/me",
+            "description": "Returns the signed-in account with role tenant_owner and its tenant_id."
+          }
+        },
+        {
           "name": "Revoke platform admin token",
           "event": [
             {

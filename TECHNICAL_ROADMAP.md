@@ -53,7 +53,8 @@ across chat sessions.
 ## Priority 4: Security
 
 Platform admins can manage all tenants. Tenant owners use `/v1/tenants/me` to
-read and rename their own tenant. Both use bearer tokens.
+read and rename their own tenant. Both use bearer tokens and can retrieve their
+current account and role through `/v1/accounts/me`.
 
 - Rate-limit account sign-in attempts.
 - Encrypt tenant access tokens or move them to a secrets manager.

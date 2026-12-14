@@ -1,27 +1,23 @@
 {
   "info": {
     "name": "WhatsApp Middleware API",
-    "description": "Set the local values of the collection variables, then send the sign-in request for the role you want to test. Admin and tenant-owner requests use separate bearer tokens. Send requests individually; the admin folder includes a permanent tenant deletion.",
+    "description": "Set username and password in the collection variables, then send Authentication > Sign in. Postman saves the returned token and sends it automatically with every authenticated request. To switch accounts, update the credentials and send the same Sign in request again. The API still checks the signed-in account's role. Send requests individually; the Tenants folder includes a permanent tenant deletion.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
-    "type": "noauth"
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{authToken}}", "type": "string" }
+    ]
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:8080" },
-    { "key": "adminUsername", "value": "" },
-    { "key": "adminPassword", "value": "" },
+    { "key": "username", "value": "", "description": "Username for Sign in." },
+    { "key": "password", "value": "", "description": "Password for Sign in. Set it locally." },
     {
-      "key": "adminToken",
+      "key": "authToken",
       "value": "",
-      "description": "Set automatically by Sign in as platform admin."
-    },
-    { "key": "ownerUsername", "value": "" },
-    { "key": "ownerPassword", "value": "" },
-    {
-      "key": "ownerToken",
-      "value": "",
-      "description": "Set automatically by Sign in as tenant owner."
+      "description": "Set automatically by Sign in and inherited by authenticated requests."
     },
     {
       "key": "tenantId",
@@ -40,6 +36,8 @@
     { "key": "phoneNumberId", "value": "100000000000002" },
     { "key": "displayPhoneNumber", "value": "15550100123" },
     { "key": "whatsappAccessToken", "value": "" },
+    { "key": "newTenantUsername", "value": "", "description": "Login name for the new owner when creating a tenant." },
+    { "key": "newTenantPassword", "value": "", "description": "Password for the new owner when creating a tenant. Set it locally." },
     {
       "key": "metaVerifyToken",
       "value": "",
@@ -57,16 +55,17 @@
       "name": "Authentication",
       "item": [
         {
-          "name": "Sign in as platform admin",
+          "name": "Sign in",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "pm.collectionVariables.set('authToken', '');",
                   "pm.variables.set('loginBody', JSON.stringify({",
-                  "    username: pm.variables.get('adminUsername'),",
-                  "    password: pm.variables.get('adminPassword')",
+                  "    username: pm.variables.get('username'),",
+                  "    password: pm.variables.get('password')",
                   "}));"
                 ]
               }
@@ -78,13 +77,14 @@
                 "exec": [
                   "pm.test('Token issued', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('adminToken', pm.response.json().token);",
+                  "    pm.collectionVariables.set('authToken', pm.response.json().token);",
                   "}"
                 ]
               }
             }
           ],
           "request": {
+            "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
@@ -92,78 +92,20 @@
               "raw": "{{loginBody}}",
               "options": { "raw": { "language": "json" } }
             },
-            "url": "{{baseUrl}}/v1/tokens"
+            "url": "{{baseUrl}}/v1/tokens",
+            "description": "Sign in with either role. On success the new token is used by all authenticated requests."
           }
         },
         {
-          "name": "Sign in as tenant owner",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.variables.set('loginBody', JSON.stringify({",
-                  "    username: pm.variables.get('ownerUsername'),",
-                  "    password: pm.variables.get('ownerPassword')",
-                  "}));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Token issued', () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201) {",
-                  "    pm.collectionVariables.set('ownerToken', pm.response.json().token);",
-                  "}"
-                ]
-              }
-            }
-          ],
+          "name": "Get my account",
           "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{{loginBody}}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": "{{baseUrl}}/v1/tokens"
-          }
-        },
-        {
-          "name": "Get my platform admin account",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
-              ]
-            },
             "method": "GET",
             "url": "{{baseUrl}}/v1/accounts/me",
-            "description": "Returns the signed-in account with role platform_admin and a null tenant_id."
+            "description": "Returns the signed-in account, its role, and its tenant ID if it has one."
           }
         },
         {
-          "name": "Get my tenant owner account",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                { "key": "token", "value": "{{ownerToken}}", "type": "string" }
-              ]
-            },
-            "method": "GET",
-            "url": "{{baseUrl}}/v1/accounts/me",
-            "description": "Returns the signed-in account with role tenant_owner and its tenant_id."
-          }
-        },
-        {
-          "name": "Revoke platform admin token",
+          "name": "Sign out",
           "event": [
             {
               "listen": "test",
@@ -172,46 +114,13 @@
                 "exec": [
                   "pm.test('Token revoked', () => pm.response.to.have.status(204));",
                   "if (pm.response.code === 204) {",
-                  "    pm.collectionVariables.set('adminToken', '');",
+                  "    pm.collectionVariables.set('authToken', '');",
                   "}"
                 ]
               }
             }
           ],
           "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                { "key": "token", "value": "{{adminToken}}", "type": "string" }
-              ]
-            },
-            "method": "DELETE",
-            "url": "{{baseUrl}}/v1/tokens/current"
-          }
-        },
-        {
-          "name": "Revoke tenant owner token",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Token revoked', () => pm.response.to.have.status(204));",
-                  "if (pm.response.code === 204) {",
-                  "    pm.collectionVariables.set('ownerToken', '');",
-                  "}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                { "key": "token", "value": "{{ownerToken}}", "type": "string" }
-              ]
-            },
             "method": "DELETE",
             "url": "{{baseUrl}}/v1/tokens/current"
           }
@@ -219,13 +128,8 @@
       ]
     },
     {
-      "name": "Platform Admin",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          { "key": "token", "value": "{{adminToken}}", "type": "string" }
-        ]
-      },
+      "name": "Tenants",
+      "description": "Tenant administration requires a platform admin account. Requests for your own tenant require a tenant owner account.",
       "item": [
         {
           "name": "List tenants",
@@ -257,8 +161,8 @@
                   "    phone_number_id: pm.variables.get('phoneNumberId'),",
                   "    display_phone_number: pm.variables.get('displayPhoneNumber'),",
                   "    access_token: pm.variables.get('whatsappAccessToken'),",
-                  "    username: pm.variables.get('ownerUsername'),",
-                  "    password: pm.variables.get('ownerPassword')",
+                  "    username: pm.variables.get('newTenantUsername'),",
+                  "    password: pm.variables.get('newTenantPassword')",
                   "}));"
                 ]
               }
@@ -285,7 +189,7 @@
               "options": { "raw": { "language": "json" } }
             },
             "url": "{{baseUrl}}/v1/tenants",
-            "description": "Creates the business and its login using the tenant and owner variables. On success, tenantId is set from the response."
+            "description": "Creates the tenant and its owner account using newTenantUsername and newTenantPassword. On success, tenantId is set from the response."
           }
         },
         {
@@ -316,18 +220,7 @@
             "url": "{{baseUrl}}/v1/tenants/{{tenantId}}",
             "description": "Permanently deletes the tenant, owner account, tokens, and message history. Check tenantId before sending."
           }
-        }
-      ]
-    },
-    {
-      "name": "Tenant Owner",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          { "key": "token", "value": "{{ownerToken}}", "type": "string" }
-        ]
-      },
-      "item": [
+        },
         {
           "name": "Get my tenant",
           "request": {
@@ -348,7 +241,13 @@
             "url": "{{baseUrl}}/v1/tenants/me",
             "description": "Only name can be supplied. The API derives the tenant ID from the owner account."
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "Business Profile",
+      "description": "Read or save the business details for the signed-in tenant.",
+      "item": [
         {
           "name": "Get my business profile",
           "request": {
@@ -370,7 +269,13 @@
             "url": "{{baseUrl}}/v1/tenants/me/business",
             "description": "Creates or replaces the whole profile. Name is the business name. Omitted optional fields are cleared."
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "Services & Hours",
+      "description": "Manage the signed-in tenant's service catalog and custom weekly hours. For requests about one service, set serviceId from the list or create response. Before editing a service or its hours, set serviceVersion to the latest version from the API.",
+      "item": [
         {
           "name": "List my services",
           "request": {
@@ -435,7 +340,13 @@
             "url": "{{baseUrl}}/v1/tenants/me/services/{{serviceId}}/hours",
             "description": "Replaces the entire custom week. Same-day intervals cannot overlap. An empty array clears the custom schedule."
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "Conversations & Messages",
+      "description": "List conversations in the signed-in tenant's inbox, then set conversationId to read a conversation or its messages.",
+      "item": [
         {
           "name": "List my conversations",
           "request": {
@@ -464,6 +375,8 @@
     },
     {
       "name": "Meta Webhooks",
+      "description": "Verify the callback or send a sample signed notification using the local Meta settings.",
+      "auth": { "type": "noauth" },
       "item": [
         {
           "name": "Verify webhook",

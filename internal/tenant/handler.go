@@ -15,6 +15,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const tenantsPath = "/v1/tenants"
+
 type store interface {
 	Insert(ctx context.Context, tenant *Tenant, owner account.Account) error
 	Get(ctx context.Context, id int) (*Tenant, error)
@@ -40,14 +42,14 @@ func RegisterRoutes(
 		return token.Authenticate(tokens, token.RequireRole(role, next))
 	}
 
-	mux.Handle("POST /v1/tenants", requireRole(account.RolePlatformAdmin, h.Create))
-	mux.Handle("GET /v1/tenants", requireRole(account.RolePlatformAdmin, h.GetAll))
-	mux.Handle("GET /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Get))
-	mux.Handle("PATCH /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Update))
-	mux.Handle("DELETE /v1/tenants/{id}", requireRole(account.RolePlatformAdmin, h.Delete))
+	mux.Handle("POST "+tenantsPath, requireRole(account.RolePlatformAdmin, h.Create))
+	mux.Handle("GET "+tenantsPath, requireRole(account.RolePlatformAdmin, h.GetAll))
+	mux.Handle("GET "+tenantsPath+"/{id}", requireRole(account.RolePlatformAdmin, h.Get))
+	mux.Handle("PATCH "+tenantsPath+"/{id}", requireRole(account.RolePlatformAdmin, h.Update))
+	mux.Handle("DELETE "+tenantsPath+"/{id}", requireRole(account.RolePlatformAdmin, h.Delete))
 
-	mux.Handle("GET /v1/tenants/me", requireRole(account.RoleTenantOwner, h.GetMe))
-	mux.Handle("PATCH /v1/tenants/me", requireRole(account.RoleTenantOwner, h.UpdateMe))
+	mux.Handle("GET "+tenantsPath+"/me", requireRole(account.RoleTenantOwner, h.GetMe))
+	mux.Handle("PATCH "+tenantsPath+"/me", requireRole(account.RoleTenantOwner, h.UpdateMe))
 }
 
 func (h *handler) Create(
@@ -101,7 +103,7 @@ func (h *handler) Create(
 	}
 
 	header := make(http.Header)
-	header.Set("Location", fmt.Sprintf("/v1/tenants/%d", tenant.ID))
+	header.Set("Location", fmt.Sprintf("%s/%d", tenantsPath, tenant.ID))
 
 	err := httpx.WriteJSON(
 		w,

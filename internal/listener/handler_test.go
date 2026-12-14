@@ -71,7 +71,7 @@ func TestHandleNotificationProcessesBatch(t *testing.T) {
 	request.Header.Set("X-Hub-Signature-256", signPayload(body, "test-secret"))
 	recorder := httptest.NewRecorder()
 
-	h.handleNotification(recorder, request)
+	h.Receive(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d", http.StatusOK, recorder.Code)
@@ -242,7 +242,7 @@ func TestHandleNotificationIdempotency(t *testing.T) {
 			request.Header.Set("X-Hub-Signature-256", signPayload(body, "test-secret"))
 			recorder := httptest.NewRecorder()
 
-			h.handleNotification(recorder, request)
+			h.Receive(recorder, request)
 
 			if recorder.Code != tt.wantStatus {
 				t.Fatalf("expected status %d, got %d", tt.wantStatus, recorder.Code)
@@ -288,7 +288,7 @@ func TestHandleVerification(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/v1/webhooks"+tt.query, nil)
 			recorder := httptest.NewRecorder()
 
-			h.handleVerification(recorder, request)
+			h.Verify(recorder, request)
 
 			if recorder.Code != tt.wantStatus {
 				t.Fatalf("expected status %d, got %d", tt.wantStatus, recorder.Code)
@@ -363,7 +363,7 @@ func TestHandleNotificationRejectsInvalidRequests(t *testing.T) {
 			request.Header.Set("X-Hub-Signature-256", signature)
 			recorder := httptest.NewRecorder()
 
-			h.handleNotification(recorder, request)
+			h.Receive(recorder, request)
 
 			if recorder.Code != tt.wantStatus {
 				t.Fatalf("expected status %d, got %d", tt.wantStatus, recorder.Code)
@@ -389,7 +389,7 @@ func TestHandleNotificationIgnoresUnrelatedChanges(t *testing.T) {
 	request.Header.Set("X-Hub-Signature-256", signPayload(body, "test-secret"))
 	recorder := httptest.NewRecorder()
 
-	h.handleNotification(recorder, request)
+	h.Receive(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d", http.StatusOK, recorder.Code)

@@ -24,6 +24,8 @@ Read `README.md` for setup and system behavior. Read `TECHNICAL_ROADMAP.md` befo
 
 Keep dependencies pointing toward small interfaces defined by the package that consumes them. Wire concrete implementations in `cmd/application.go`.
 
+Follow `internal/tenant/handler.go` for HTTP handler layout: base path constants immediately after imports, route suffixes inline in `RegisterRoutes`, and standard `(w, r)` endpoint methods. Keep shared handler helpers in `handler_helpers.go`.
+
 ## Required Checks
 
 Run these after changing Go code:

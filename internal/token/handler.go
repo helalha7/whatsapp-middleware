@@ -14,6 +14,8 @@ import (
 )
 
 const (
+	tokensPath    = "/v1/tokens"
+	accountsPath  = "/v1/accounts"
 	tokenLifetime = 8 * time.Hour
 	dbTimeout     = 5 * time.Second
 )
@@ -34,32 +36,30 @@ type handler struct {
 	dummyAccount account.Account
 }
 
-func RegisterRoutes(mux *http.ServeMux, tokens tokenStore, accounts accountStore) error {
-	h := &handler{tokens: tokens, accounts: accounts}
+func RegisterRoutes(
+	mux *http.ServeMux,
+	tokens tokenStore,
+	accounts accountStore,
+) error {
+	h := &handler{
+		tokens:   tokens,
+		accounts: accounts,
+	}
 	// Match the bcrypt work for unknown usernames and incorrect passwords.
 	if err := h.dummyAccount.SetPassword("unused dummy password"); err != nil {
 		return err
 	}
 
-	mux.HandleFunc("POST /v1/tokens", h.Create)
-	mux.HandleFunc("DELETE /v1/tokens/current", h.Delete)
-	mux.Handle("GET /v1/accounts/me", Authenticate(tokens, http.HandlerFunc(currentAccount)))
+	mux.HandleFunc("POST "+tokensPath, h.Create)
+	mux.HandleFunc("DELETE "+tokensPath+"/current", h.Delete)
+	mux.Handle("GET "+accountsPath+"/me", Authenticate(tokens, http.HandlerFunc(h.GetMe)))
 	return nil
 }
 
-func currentAccount(w http.ResponseWriter, r *http.Request) {
-	identity, _ := IdentityFromContext(r.Context())
-	response := httpx.Envelope{
-		"username":  identity.Username,
-		"role":      identity.Role,
-		"tenant_id": identity.TenantID,
-	}
-	if err := httpx.WriteJSON(w, http.StatusOK, response, nil); err != nil {
-		httpx.ServerErrorResponse(w, r, err)
-	}
-}
-
-func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *handler) Create(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	var input struct {
@@ -115,7 +115,10 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
+func (h *handler) Delete(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	plaintext, ok := readBearerToken(r)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -131,4 +134,19 @@ func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) GetMe(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	identity, _ := IdentityFromContext(r.Context())
+	response := httpx.Envelope{
+		"username":  identity.Username,
+		"role":      identity.Role,
+		"tenant_id": identity.TenantID,
+	}
+	if err := httpx.WriteJSON(w, http.StatusOK, response, nil); err != nil {
+		httpx.ServerErrorResponse(w, r, err)
+	}
 }

@@ -24,16 +24,27 @@ type handler struct {
 	profiles profileStore
 }
 
-func RegisterRoutes(mux *http.ServeMux, profiles profileStore, tokens token.IdentityStore) {
-	h := handler{profiles: profiles}
+func RegisterRoutes(
+	mux *http.ServeMux,
+	profiles profileStore,
+	tokens token.IdentityStore,
+) {
+	h := handler{
+		profiles: profiles,
+	}
+
 	requireRole := func(role account.Role, next http.HandlerFunc) http.Handler {
 		return token.Authenticate(tokens, token.RequireRole(role, next))
 	}
+
 	mux.Handle("GET "+profilePath, requireRole(account.RoleTenantOwner, h.Get))
 	mux.Handle("PUT "+profilePath, requireRole(account.RoleTenantOwner, h.Put))
 }
 
-func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *handler) Get(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	identity, _ := token.IdentityFromContext(r.Context())
 	if identity.TenantID == nil {
 		httpx.ResourceNotFoundResponse(w, r)
@@ -58,7 +69,10 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *handler) Put(w http.ResponseWriter, r *http.Request) {
+func (h *handler) Put(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	identity, _ := token.IdentityFromContext(r.Context())
 	if identity.TenantID == nil {
 		httpx.ResourceNotFoundResponse(w, r)

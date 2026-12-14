@@ -13,6 +13,8 @@ import (
 	"github.com/helalha7/whatsapp-middleware/internal/token"
 )
 
+const conversationsPath = "/v1/tenants/me/conversations"
+
 type messageReader interface {
 	ListByConversation(ctx context.Context, tenantID, conversationID int64, before *data.Cursor, limit int) ([]Message, error)
 }
@@ -26,15 +28,27 @@ type handler struct {
 	conversations conversationReader
 }
 
-func RegisterRoutes(mux *http.ServeMux, messages messageReader, conversations conversationReader, tokens token.IdentityStore) {
-	h := handler{messages: messages, conversations: conversations}
+func RegisterRoutes(
+	mux *http.ServeMux,
+	messages messageReader,
+	conversations conversationReader,
+	tokens token.IdentityStore,
+) {
+	h := handler{
+		messages:      messages,
+		conversations: conversations,
+	}
+
 	mux.Handle(
-		"GET /v1/tenants/me/conversations/{conversationId}/messages",
+		"GET "+conversationsPath+"/{conversationId}/messages",
 		token.Authenticate(tokens, token.RequireRole(account.RoleTenantOwner, http.HandlerFunc(h.List))),
 	)
 }
 
-func (h *handler) List(w http.ResponseWriter, r *http.Request) {
+func (h *handler) List(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	identity, _ := token.IdentityFromContext(r.Context())
 	id, err := httpx.ReadInt64IDParam(r, "conversationId")
 	if err != nil || identity.TenantID == nil {

@@ -1,13 +1,62 @@
 # WhatsApp Middleware
 
-A Go service that receives WhatsApp Cloud API webhooks, normalizes inbound messages, prevents duplicate webhook handoff, and processes messages asynchronously through a worker pool.
+**Turn WhatsApp conversations into actions in the systems businesses already use.**
 
-Tenant owners can manage their business profile. When Gemini is configured, the service uses that profile to answer inbound WhatsApp text messages. Otherwise, it echoes text.
+## Project Overview
+
+WhatsApp Middleware is for service businesses that receive requests on
+WhatsApp and handle those requests in systems they already use. The goal is
+for a customer to ask for something in a chat, supply any missing details
+through natural follow-ups, and get a response based on what actually
+happened in the business's system.
+
+### Example: booking an appointment
+
+1. A customer asks Nar Barber, **“Do you do beard trims?”** The assistant
+   answers using the shop's saved service catalog.
+2. The customer follows up: **“Can I book one Friday morning?”** Gemini uses
+   the active chat session to understand what “one” refers to and asks for
+   any missing details. The middleware checks the booking system and offers
+   available times.
+3. The customer chooses a time. The middleware validates the request and
+   creates the appointment through the booking API. The assistant confirms
+   it on WhatsApp only after the booking system confirms success.
+
+### Example: checking a repair status
+
+A customer asks a repair shop, **“Is my laptop ready?”** The assistant asks
+for the repair reference if it hasn't already been shared. The middleware
+looks up the request in the shop's existing repair system, and the assistant
+tells the customer the status recorded there.
+
+### What each part owns
+
+| Part | Responsibility |
+| --- | --- |
+| **Gemini** | Understand follow-ups, ask for missing details, and call tools to look up information or request an action. |
+| **WhatsApp Middleware** | Manage tenant-scoped business information, chat history, and the owner's inbox. Validate requests and call the appropriate business API. |
+| **Existing business systems** | Own the operational records, such as appointment availability, confirmed bookings, and repair statuses. |
+
+### What works today
+
+- The Go service receives and verifies WhatsApp webhooks, checks for duplicate
+  deliveries, and hands new messages to background workers.
+- When Gemini is configured, it answers text questions using the active chat
+  session and the tenant's saved business profile. Otherwise, the service
+  echoes text.
+- Tenant owners can manage their profile through the API and review their
+  conversations in the web inbox.
+
+The local service catalog, weekly hours, and connections for external business
+actions are still planned. Booking and repair-status lookup illustrate the
+idea; the first set of supported actions and integrations is still open.
 
 See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and
 example requests, or import the [Postman collection](docs/whatsapp-middleware.postman_collection.json).
 
 ## Message Flow
+
+The diagram shows the message path that runs today.
 
 ```text
 Meta webhook

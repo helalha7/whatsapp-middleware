@@ -33,6 +33,8 @@
       "value": "",
       "description": "Set to a conversation ID from List my conversations."
     },
+    { "key": "serviceId", "value": "", "description": "Set to the ID of a service in your catalog." },
+    { "key": "serviceVersion", "value": "1", "description": "Set to the latest version returned by the service or schedule." },
     { "key": "tenantName", "value": "Example Clinic" },
     { "key": "wabaId", "value": "100000000000001" },
     { "key": "phoneNumberId", "value": "100000000000002" },
@@ -367,6 +369,71 @@
             },
             "url": "{{baseUrl}}/v1/tenants/me/business",
             "description": "Creates or replaces the whole profile. Name is the business name. Omitted optional fields are cleared."
+          }
+        },
+        {
+          "name": "List my services",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/services",
+            "description": "Lists both active and retired services."
+          }
+        },
+        {
+          "name": "Create my service",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Beard trim\",\n  \"duration_minutes\": 20,\n  \"price\": \"45.00\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/v1/tenants/me/services",
+            "description": "Copy the returned id and version into serviceId and serviceVersion for the other requests."
+          }
+        },
+        {
+          "name": "Get my service",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/services/{{serviceId}}"
+          }
+        },
+        {
+          "name": "Update my service",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": {{serviceVersion}},\n  \"price\": \"50.00\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/v1/tenants/me/services/{{serviceId}}",
+            "description": "Supply the latest version and any changed fields. Set is_active to false to retire the service."
+          }
+        },
+        {
+          "name": "Get my service hours",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/tenants/me/services/{{serviceId}}/hours",
+            "description": "Returns custom intervals and the current service version."
+          }
+        },
+        {
+          "name": "Replace my service hours",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": {{serviceVersion}},\n  \"intervals\": [\n    { \"day_of_week\": 0, \"opens_at\": \"08:00\", \"closes_at\": \"12:00\" },\n    { \"day_of_week\": 0, \"opens_at\": \"13:00\", \"closes_at\": \"15:00\" }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/v1/tenants/me/services/{{serviceId}}/hours",
+            "description": "Replaces the entire custom week. Same-day intervals cannot overlap. An empty array clears the custom schedule."
           }
         },
         {

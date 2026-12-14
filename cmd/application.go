@@ -17,6 +17,7 @@ import (
 	"github.com/helalha7/whatsapp-middleware/internal/messaging"
 	"github.com/helalha7/whatsapp-middleware/internal/queue"
 	"github.com/helalha7/whatsapp-middleware/internal/sender"
+	"github.com/helalha7/whatsapp-middleware/internal/service"
 	"github.com/helalha7/whatsapp-middleware/internal/tenant"
 	"github.com/helalha7/whatsapp-middleware/internal/token"
 	"github.com/helalha7/whatsapp-middleware/internal/worker"
@@ -83,6 +84,7 @@ func newApplication(cfg config) (*application, error) {
 	)
 	tenant.RegisterRoutes(mux, stores.tenants, stores.tokens)
 	business.RegisterRoutes(mux, stores.businesses, stores.tokens)
+	service.RegisterRoutes(mux, stores.services, stores.tokens)
 	conversation.RegisterRoutes(mux, stores.conversations, stores.tokens)
 	message.RegisterRoutes(mux, stores.messages, stores.conversations, stores.tokens)
 	if err := token.RegisterRoutes(mux, stores.tokens, stores.accounts); err != nil {

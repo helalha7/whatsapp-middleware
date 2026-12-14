@@ -44,12 +44,12 @@ tells the customer the status recorded there.
 - When Gemini is configured, the current preview classifies the latest customer
   message in the active chat session and replies with the intent label.
   Otherwise, the service echoes text.
-- Tenant owners can manage their profile through the API and review their
-  conversations in the web inbox.
+- Tenant owners can manage their profile, service catalog, and custom service
+  hours through the API and review their conversations in the web inbox.
 
-The local service catalog, weekly hours, and connections for external business
-actions are still planned. Booking and repair-status lookup illustrate the
-idea; the first set of supported actions and integrations is still open.
+Weekly business hours and connections for external business actions are still
+planned. Booking and repair-status lookup illustrate the idea; the first set
+of supported actions and integrations is still open.
 
 See the [OpenAPI specification](docs/openapi.yaml) for the current endpoints and
 example requests, or import the [Postman collection](docs/whatsapp-middleware.postman_collection.json).
@@ -133,6 +133,27 @@ curl --request PUT http://localhost:8080/v1/tenants/me/business \
   --header 'Authorization: Bearer YOUR_TENANT_OWNER_TOKEN' \
   --json '{"name":"Nar Barber","timezone":"Asia/Jerusalem"}'
 ```
+
+### Service catalog API
+
+Apply the [services migration](migrations/20261214144527_create_services_and_service_hours_tables.sql)
+before using these tenant-owner endpoints.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /v1/tenants/me/services` | List active and retired services. |
+| `POST /v1/tenants/me/services` | Create an active service with version `1`. |
+| `GET /v1/tenants/me/services/{serviceId}` | Read service details and the current version. |
+| `PATCH /v1/tenants/me/services/{serviceId}` | Update supplied fields. Set `is_active` to `false` to retire the service. |
+| `GET /v1/tenants/me/services/{serviceId}/hours` | Read the custom intervals and the current service version. |
+| `PUT /v1/tenants/me/services/{serviceId}/hours` | Replace the custom schedule. Send `intervals: []` to clear it. |
+
+Send prices as ILS decimal strings, for example `"45.00"`. Both detail edits and
+schedule replacements require the current `version` and return the next version.
+A stale edit returns `409`; a service outside the signed-in tenant returns
+`404`. For hours, send Sunday as `0` and use local `HH:MM` or `HH:MM:SS` times.
+Separate or adjacent intervals on the same day are allowed; overlapping ranges
+such as Sunday `08:00–15:00` and `09:00–12:00` are rejected with `422`.
 
 ### Gemini intent preview
 

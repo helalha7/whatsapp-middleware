@@ -38,6 +38,10 @@ with the selected label. The classifier can also be evaluated on synthetic
 chats. Executing workflows by intent, creating tickets for human support, and
 answering from weekly hours or service catalogs are still planned.
 
+Tenant-owner endpoints manage the service catalog and custom service hours
+with optimistic concurrency and reject overlapping intervals. Business-hours
+storage is still planned.
+
 The read-only tenant inbox exposes paginated conversations and message history
 across chat sessions. The Next.js frontend in `web/` uses this inbox for
 tenant owners and the existing tenant list for platform admins.
